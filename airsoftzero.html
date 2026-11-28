@@ -312,7 +312,7 @@ button{font:inherit;color:inherit}
       <div class="keys">
         <span><kbd>WASD</kbd>move</span><span><kbd>Mouse</kbd>aim</span><span><kbd>LMB</kbd>fire</span><span><kbd>RMB</kbd>aim down sights</span>
         <span><kbd>Wheel</kbd>turn the scope power ring</span><span><kbd>T</kbd>flip magnifier or roll to offset dot</span><span><kbd>Shift</kbd>sprint, or hold breath when aiming</span><span><kbd>C</kbd>crouch</span><span><kbd>Q</kbd><kbd>F</kbd>lean</span>
-        <span><kbd>Space</kbd>jump</span><span><kbd>R</kbd>reload</span><span><kbd>1</kbd><kbd>2</kbd><kbd>X</kbd>primary or sidearm</span><span><kbd>B</kbd>fire mode</span><span><kbd>M</kbd>mute mic (online)</span><span><kbd>E</kbd>hold to aim</span><span><kbd>Esc</kbd>pause</span>
+        <span><kbd>Space</kbd>jump · moving into cover vaults it, standing still climbs on</span><span><kbd>R</kbd>reload</span><span><kbd>1</kbd><kbd>2</kbd><kbd>X</kbd>primary or sidearm</span><span><kbd>B</kbd>fire mode</span><span><kbd>M</kbd>mute mic (online)</span><span><kbd>E</kbd>hold to aim</span><span><kbd>Esc</kbd>pause</span>
       </div>
       <button type="button" class="go" id="start" disabled>Loading</button>
     </div>
@@ -1343,7 +1343,7 @@ function pointInBox(x, y, z, pad) { for (const b of boxesNear(x, z, x, z)) if (!
 function collide(u) {
   const r = .32;
   for (const b of boxesNear(u.x, u.z, u.x, u.z)) {
-    if (b.soft || b.y0 > 1.7 || (u.y || 0) > b.h) continue;
+    if (b.soft || b.y0 > 1.7 || (u.y || 0) >= b.h - .03) continue;
     const cx = clamp(u.x, b.minx, b.maxx), cz = clamp(u.z, b.minz, b.maxz);
     const dx = u.x - cx, dz = u.z - cz, d2 = dx * dx + dz * dz;
     if (d2 < r * r) {
@@ -2327,7 +2327,7 @@ function startRound() {
   for (const b of bbs) b.on = false;
   for (const s of slots) { s.ammo = s.spec.mag; s.mags = []; for (let i = 0; i < s.spec.mags - 1; i++) s.mags.push(s.spec.mag); s.zoom = s.spec.zoom0; s.auto = s.spec.auto; }
   loadSlot(0);
-  Object.assign(pl, { yaw: player.team ? Math.PI / 2 : -Math.PI / 2, pitch: 0, reloading: 0, cd: 0, ads: 0, adsToggle: false, stamina: 1, breath: 1, lean: 0, gasp: 0, recoilP: 0, swapT: 0, alt: false, altK: 0, flipT: 0, ringT: 0, rk: 0, reloadT: 1, reloadEmpty: false });
+  Object.assign(pl, { yaw: player.team ? Math.PI / 2 : -Math.PI / 2, pitch: 0, reloading: 0, cd: 0, ads: 0, adsToggle: false, stamina: 1, breath: 1, lean: 0, gasp: 0, recoilP: 0, swapT: 0, alt: false, altK: 0, flipT: 0, ringT: 0, rk: 0, reloadT: 1, reloadEmpty: false, trav: null, eyeDip: 0, travRoll: 0, travK: 0, air: false });
   for (const t of teamIntel) t.t = -99;
   game.state = 'countdown'; game.cdT = 3.2; game.roundT = ROUND_TIME;
   $('#hud').classList.toggle('range', RANGE.on && !netGame); $('#rangePanel').hidden = !(RANGE.on && !netGame);
@@ -2447,7 +2447,7 @@ function botShoot(b) {
 }
 function playerShoot() {
   camera.getWorldDirection(_v);
-  const spread = (pl.ads > .6 ? gun.ads : gun.hip) * (1 + (1 - pl.stamina) * .6) + Math.hypot(player.vx, player.vz) * .003 * (pl.ads > .6 ? .4 : 1) + (player.y > .05 ? .03 : 0);
+  const spread = (pl.ads > .6 ? gun.ads : gun.hip) * (1 + (1 - pl.stamina) * .6) + Math.hypot(player.vx, player.vz) * .003 * (pl.ads > .6 ? .4 : 1) + (pl.air ? .03 : 0);
   _r.crossVectors(_v, UP).normalize(); _u.crossVectors(_r, _v).normalize();
   // the BB leaves the muzzle below (and at the hip, right of) the eye, aimed to cross the line of sight at 25 m
   const o = camera.position, hipK = 1 - pl.ads, side = .12 * hipK, down = (gun.side ? .04 : .06) + .1 * hipK;
@@ -3042,7 +3042,7 @@ const POLE_BL = new V3(-.6, -1, -.3), POLE_BR = new V3(.7, -1, -.4), POLE_UP = n
 const _gq = new THREE.Quaternion(), _hl = new V3(), _hr = new V3(), _a1 = new V3(), _a2 = new V3();
 function animateRig(u, dt) {
   const r = u.rig; if (!r) return;
-  r.root.position.set(u.x, 0, u.z);
+  r.root.position.set(u.x, u.y || 0, u.z);
   const sp = Math.hypot(u.vx, u.vz), moveAng = Math.atan2(u.vz, u.vx), aim = u.ang;
   let back = false, legT = u.legAng;
   if (sp > .3) { let rel = angWrap(moveAng - aim); if (Math.abs(rel) > Math.PI / 2 + .15) { back = true; rel = angWrap(rel + Math.PI); } legT = aim + clamp(rel, -1.1, 1.1); }
@@ -3107,10 +3107,84 @@ function animateRig(u, dt) {
 }
 
 /* ================= player ================= */
+// Getting over and onto low cover. Space next to something waist-to-chest high:
+// keep moving into it and you vault over and land running on the far side;
+// stand still facing it and you climb up and stand on top.
+const MAX_CLIMB = 1.6;
+// the highest surface under the feet that is not above a step's height over y
+function floorAt(x, z, y) {
+  let f = 0;
+  for (const b of boxesNear(x, z, x, z)) if (!b.soft && b.y0 < .3 && b.h <= y + .35 && b.h > f && x > b.minx - .12 && x < b.maxx + .12 && z > b.minz - .12 && z < b.maxz + .12) f = b.h;
+  return f;
+}
+// the nearest solid thing in front at knee height; only usable if it is low enough to get over
+function obstacleAhead(u, dx, dz) {
+  const L = 1.25, ky = u.y + .35;
+  let best = null, bt = 2;
+  for (const b of boxesNear(u.x, u.z, u.x + dx * L, u.z + dz * L)) {
+    if (b.soft || b.y0 > ky || b.h <= ky) continue;
+    const t = segBox(u.x, ky, u.z, u.x + dx * L, ky, u.z + dz * L, b);
+    if (t >= 0 && t < bt) { bt = t; best = b; }
+  }
+  if (!best || best.h > u.y + MAX_CLIMB || bt * L < .2) return null;
+  // how far the path runs through it, and whether anything taller sits right behind
+  let thru = 0; const hx = u.x + dx * bt * L, hz = u.z + dz * bt * L;
+  while (thru < 4 && hx + dx * (thru + .02) > best.minx && hx + dx * (thru + .02) < best.maxx && hz + dz * (thru + .02) > best.minz && hz + dz * (thru + .02) < best.maxz) thru += .05;
+  return { b: best, hx, hz, near: bt * L, thru, top: best.h };
+}
+const clearAt = (x, z, y) => Math.abs(x) < HX - .5 && Math.abs(z) < HZ - .5 && !pointInBox(x, y + .5, z, .22) && !pointInBox(x, y + 1.4, z, .22);
+function tryTraverse(u, dx, dz, moving) {
+  const o = obstacleAhead(u, dx, dz); if (!o) return false;
+  const start = { x: u.x, y: u.y, z: u.z };
+  if (moving) {
+    // vault: land past the far side, at the floor height there
+    const lx = o.hx + dx * (o.thru + .48), lz = o.hz + dz * (o.thru + .48), ly = floorAt(lx, lz, o.top);
+    if (ly < o.top - .05 && clearAt(lx, lz, ly)) {
+      const dist = Math.hypot(lx - u.x, lz - u.z);
+      pl.trav = { kind: 'vault', t: 0, T: .42 + dist * .07, s: start, e: { x: lx, y: ly, z: lz }, top: o.top, dx, dz };
+      sndRustle(.3); sndStep(u.x, u.z, true, true); pl.stamina = Math.max(0, pl.stamina - .1);
+      return true;
+    }
+  }
+  // climb: end up standing a little way onto the top, if there is room up there
+  const inset = Math.min(.42, o.thru / 2), ex = o.hx + dx * inset, ez = o.hz + dz * inset;
+  if (o.thru < .4 || floorAt(ex, ez, o.top) < o.top - .01 || !clearAt(ex, ez, o.top)) return false;
+  pl.trav = { kind: 'climb', t: 0, T: .55 + (o.top - u.y) * .35, s: start, e: { x: ex, y: o.top, z: ez }, top: o.top, dx, dz };
+  sndRustle(.35); pl.stamina = Math.max(0, pl.stamina - .12);
+  return true;
+}
+// moves the player along the vault or climb; returns true while it is still going
+function updateTraverse(u, dt) {
+  const tr = pl.trav; if (!tr) return false;
+  tr.t += dt; const p = Math.min(1, tr.t / tr.T), s = tr.s, e = tr.e;
+  if (tr.kind === 'vault') {
+    // keep your speed through it: hands on top, legs swing over, eyes rise only part of the way
+    const h = p * .2 + ease(p) * .8, arc = Math.sin(Math.PI * p);
+    u.x = lerp(s.x, e.x, h); u.z = lerp(s.z, e.z, h);
+    u.y = lerp(s.y, e.y, p) + Math.max(0, tr.top + .06 - Math.max(s.y, e.y)) * Math.pow(arc, .7);
+    pl.eyeDip = (tr.top - Math.max(s.y, e.y)) * .7 * arc;
+    pl.travRoll = arc * .1; pl.travK = arc;
+    u.crouch = smooth(u.crouch, .35 * arc, 12, dt);
+  } else {
+    // pull up first, then step forward onto the top and stand
+    const up = ease(seg(p, 0, .62)), fwd = ease(seg(p, .35, 1));
+    u.y = lerp(s.y, e.y, up); u.x = lerp(s.x, e.x, fwd); u.z = lerp(s.z, e.z, fwd);
+    pl.eyeDip = 0; pl.travRoll = Math.sin(Math.PI * seg(p, 0, .62)) * .05; pl.travK = Math.min(1, Math.sin(Math.PI * p) * 1.6);
+    u.crouch = smooth(u.crouch, p < .8 ? .7 : 0, 9, dt);
+    pl.pitch = smooth(pl.pitch, Math.min(pl.pitch, -.12), 4, dt * (p < .5 ? 1 : 0));
+  }
+  u.vx = (tr.kind === 'vault' ? 3.6 : 0) * tr.dx; u.vz = (tr.kind === 'vault' ? 3.6 : 0) * tr.dz; u.vy = 0;
+  if (p >= 1) {
+    u.x = e.x; u.y = e.y; u.z = e.z; pl.trav = null; pl.eyeDip = 0; pl.travRoll = 0; pl.travK = 0;
+    sndStep(u.x, u.z, true, true); collide(u);
+  }
+  return true;
+}
 function updatePlayer(dt) {
   const u = player;
   if (!u.alive) return;
   const frozen = game.state !== 'live';
+  pl.air = !!pl.trav || u.y > floorAt(u.x, u.z, u.y) + .02;
   let fx = 0, fz = 0;
   if (keys.KeyW || keys.ArrowUp) fz += 1; if (keys.KeyS || keys.ArrowDown) fz -= 1;
   if (keys.KeyD) fx += 1; if (keys.KeyA) fx -= 1;
@@ -3119,18 +3193,29 @@ function updatePlayer(dt) {
   const shift = !!(keys.ShiftLeft || keys.ShiftRight);
   pl.swapT = Math.max(0, pl.swapT - dt); pl.flipT = Math.max(0, pl.flipT - dt); pl.ringT = Math.max(0, pl.ringT - dt);
   pl.zoom = smooth(pl.zoom, pl.zoomT, 6, dt);
-  const wantAds = (!!keys.Mouse2 || !!keys.KeyE) && pl.reloading <= 0 && pl.swapT <= 0;
-  const sprinting = shift && fz > 0 && !crouching && !wantAds && pl.stamina > .05 && pl.reloading <= 0 && u.y < .05;
+  const wantAds = (!!keys.Mouse2 || !!keys.KeyE) && pl.reloading <= 0 && pl.swapT <= 0 && !pl.trav;
+  const sprinting = shift && fz > 0 && !crouching && !wantAds && pl.stamina > .05 && pl.reloading <= 0 && !pl.air;
   const yaw = pl.yaw, fwx = -Math.sin(yaw), fwz = -Math.cos(yaw), rtx = Math.cos(yaw), rtz = -Math.sin(yaw);
   let mx = fwx * fz + rtx * fx, mz = fwz * fz + rtz * fx; const ml = Math.hypot(mx, mz);
   let speed = (sprinting ? 6.2 : crouching ? 1.9 : 3.9) * gun.move * (pl.ads > .5 ? .6 : 1);
   if (ml > 0) { mx /= ml; mz /= ml; } else speed = 0;
   if (frozen) speed = 0;
-  if (u.y > .02) speed *= .9;
-  moveUnit(u, ml ? { x: mx, z: mz } : null, speed, dt);
-  if (keys.Space && u.y <= 0 && !frozen && !crouching) { u.vy = 3.4; pl.stamina = Math.max(0, pl.stamina - .08); }
-  u.vy -= GRAV * dt; u.y = Math.max(0, u.y + u.vy * dt); if (u.y <= 0) { if (u.vy < -2.5) sndStep(u.x, u.z, true, true); u.vy = 0; }
-  u.crouch = smooth(u.crouch, crouching ? 1 : 0, 10, dt);
+  if (pl.air) speed *= .9;
+  if (!updateTraverse(u, dt)) {
+    moveUnit(u, ml ? { x: mx, z: mz } : null, speed, dt);
+    const floor = floorAt(u.x, u.z, u.y);
+    if (keys.Space && !pl.spaceHeld && u.y <= floor + .01 && !frozen) {
+      // moving into it: vault over. Standing still: climb onto it. Nothing there: an ordinary jump.
+      const moving = ml > 0 && Math.hypot(u.vx, u.vz) > 1.4;
+      if (!tryTraverse(u, moving ? mx : fwx, moving ? mz : fwz, moving) && !crouching) { u.vy = 3.4; pl.stamina = Math.max(0, pl.stamina - .08); }
+    }
+    if (!pl.trav) {
+      u.vy -= GRAV * dt; u.y += u.vy * dt;
+      if (u.y <= floor) { if (u.vy < -2.5) sndStep(u.x, u.z, true, true); u.y = floor; u.vy = 0; }
+      u.crouch = smooth(u.crouch, crouching ? 1 : 0, 10, dt);
+    }
+  }
+  pl.spaceHeld = !!keys.Space;
   u.ang = Math.atan2(fwz, fwx);
   const spd = Math.hypot(u.vx, u.vz);
   pl.stamina = clamp(pl.stamina + (sprinting && spd > 4 ? -.16 : spd > .5 ? .05 : .12) * dt, 0, 1);
@@ -3160,7 +3245,7 @@ function updatePlayer(dt) {
   const auto = gun.auto && pl.auto;
   const trig = auto ? keys.Mouse0 : pl.triggerEdge;
   pl.triggerEdge = false;
-  const canFire = !frozen && !sprinting && pl.reloading <= 0 && vm.boltA <= 0 && pl.swapT <= 0 && pl.flipT <= 0;
+  const canFire = !frozen && !sprinting && !pl.trav && pl.reloading <= 0 && vm.boltA <= 0 && pl.swapT <= 0 && pl.flipT <= 0;
   if (trig && canFire && pl.cd <= 0) {
     if (pl.ammo > 0) { playerShoot(); pl.cd = auto ? gun.interval : Math.max(gun.interval, gun.side ? .09 : .12); }
     else { sndClick(3000, .25); pl.cd = .25; if (keys.Mouse0) startReload(); }
@@ -3172,10 +3257,10 @@ function updatePlayer(dt) {
   const swayA = pl.ads * (lensState() ? .0035 : .0016) * (gun.side ? 1.4 : 1) * (1 + (1 - pl.stamina) * 2.5) * (pl.holding ? .12 : pl.gasp > 0 ? 2.2 : 1) * (crouching ? .7 : 1) * (gun.key === 'lmg' ? 1.3 : 1);
   const sx = Math.sin(pl.swayT * .9) * swayA + Math.sin(pl.swayT * 2.3) * swayA * .3, sy = Math.sin(pl.swayT * 1.8) * swayA * .6;
   pl.bob += spd * dt * 2.3;
-  const bobK = Math.min(1, spd / 4) * (1 - pl.ads * .85) * (u.y > .02 ? 0 : 1);
+  const bobK = Math.min(1, spd / 4) * (1 - pl.ads * .85) * (pl.air ? 0 : 1);
   const bobY = Math.sin(pl.bob * 2) * .03 * bobK, bobX = Math.cos(pl.bob) * .02 * bobK;
-  camera.position.set(u.x + lx + rtx * bobX, u.y + eyeY(u) + bobY - Math.abs(pl.lean) * .05, u.z + lz + rtz * bobX);
-  camera.rotation.set(pl.pitch + sy - pl.rk * .06, pl.yaw + sx, -pl.lean * .14 - fx * .012 * (1 - pl.ads));
+  camera.position.set(u.x + lx + rtx * bobX, u.y + eyeY(u) + bobY - Math.abs(pl.lean) * .05 - (pl.eyeDip || 0), u.z + lz + rtz * bobX);
+  camera.rotation.set(pl.pitch + sy - pl.rk * .06, pl.yaw + sx, -pl.lean * .14 - fx * .012 * (1 - pl.ads) - (pl.travRoll || 0));
   const adsF = optic === 'scope' ? 66 : optic === 'iron' ? 64 : 60;
   camera.fov = 75 + (adsF - 75) * pl.ads + (sprinting ? 5 : 0); camera.updateProjectionMatrix();
   const sn = Math.floor(pl.bob / Math.PI);
@@ -3215,7 +3300,7 @@ function updateViewmodel(dt) {
   pos.x += Math.cos(pl.bob) * .014 * mK; pos.y += -Math.abs(Math.sin(pl.bob)) * .014 * mK + Math.sin(game.time * 1.6) * .002 * (1 - pl.ads);
   vm.kick = Math.max(0, vm.kick - dt * 16);
   pos.z += vm.kick * (gun.cycle ? .05 : gun.side ? .03 : .018);
-  const swapK = pl.swapT / .45; pos.y -= swapK * .28;
+  const swapK = pl.swapT / .45; pos.y -= swapK * .28 + (pl.travK || 0) * .24; pos.x -= (pl.travK || 0) * .08;
   // reloads happen in the shooter's workspace: the gun comes in toward the chest, canted so the mag well faces the support hand
   const rk = pl.rk; pos.x -= rk * (gun.side ? .06 : .13); pos.y += rk * (gun.side ? .09 : .16); pos.z += rk * (gun.side ? .05 : .03);
   // slapping the mag home bumps the gun up; the tug check pulls it down
