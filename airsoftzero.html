@@ -61,6 +61,12 @@ button{font:inherit;color:inherit}
 #breathBar b{background:var(--blue)}
 #barsLbl{font-size:12px;color:var(--muted);font-weight:600;min-height:14px}
 #cross{position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:rgba(239,236,217,.85);box-shadow:0 0 2px #000}
+#rangePanel{position:absolute;top:calc(12px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);text-align:center;font-family:var(--cond);letter-spacing:.04em;text-shadow:0 1px 3px rgba(0,0,0,.6);pointer-events:none}
+#rangePanel b{display:block;font-size:13px;text-transform:uppercase;color:var(--rag);letter-spacing:.12em}
+#rgStats{font-size:18px;font-weight:600;margin-top:2px}
+#rgLast{font-size:16px;color:var(--rag);min-height:20px;margin-top:4px}
+#rgHint{font-size:12px;opacity:.65;margin-top:2px}
+#hud.range #top,#hud.range #roster{display:none}
 #hitmark{position:absolute;left:50%;top:50%;width:26px;height:26px;margin:-13px 0 0 -13px;opacity:0;transition:opacity .25s}
 #hitmark:before,#hitmark:after{content:"";position:absolute;left:12px;top:-2px;width:2px;height:30px;background:var(--rag);transform:rotate(45deg)}
 #hitmark:after{transform:rotate(-45deg)}
@@ -194,6 +200,7 @@ button{font:inherit;color:inherit}
   <div id="cross"></div>
   <div id="zoomLbl" hidden></div>
   <div id="hitmark"></div>
+  <div id="rangePanel" hidden><b>Firing range</b><div id="rgStats"></div><div id="rgLast" aria-live="polite"></div><div id="rgHint">L next gun · R reload · T optic · Esc menu</div></div>
   <div id="vignette"></div>
   <div id="spec" hidden></div>
   <div id="mic" hidden data-state="off"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" fill="currentColor"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15M5.5 15h5" stroke="currentColor" stroke-width="1.4" fill="none"/></svg><span id="micLbl">Voice off</span></div>
@@ -213,10 +220,11 @@ button{font:inherit;color:inherit}
     </div>
     <div id="customPane" class="pane" role="tabpanel" aria-labelledby="tab-custom">
     <div class="opts">
-      <div class="opt"><h3>Your side</h3>
+      <div class="opt"><h3>Mode</h3>
         <div class="seg" data-key="mode">
           <button type="button" id="m-squad" data-v="squad" aria-pressed="true">With squad</button>
           <button type="button" id="m-solo" data-v="solo" aria-pressed="false">Solo</button>
+          <button type="button" id="m-range" data-v="range" aria-pressed="false">Firing range</button>
         </div></div>
       <div class="opt"><h3>Enemy team size</h3>
         <div class="seg" data-key="enemies">
@@ -747,7 +755,8 @@ function barkTex() {
 const FIELDS = {
   standard: { hx: 36, hz: 22, time: 240, name: 'Standard' },
   large: { hx: 70, hz: 42, time: 360, name: 'Large' },
-  huge: { hx: 100, hz: 60, time: 480, name: 'Huge' }
+  huge: { hx: 100, hz: 60, time: 480, name: 'Huge' },
+  range: { hx: 62, hz: 13, time: 3600, name: 'Range' }
 };
 let HX = 36, HZ = 22, curField = 'standard';
 const LOW_H = 1.3;
@@ -833,6 +842,16 @@ const MAPS = {
     P(-15.5, 6.5, .6, 3, LOW_H, 'barrier'); P(-12, -20, 3, .6, LOW_H, 'barrier'); P(-4, -7.5, 3, .6, LOW_H, 'barrier'); P(-28, 13, .6, 3, LOW_H, 'barrier');
     P(-3, 19.5, .6, .6, .9, 'barrel'); P(-16, 19, .6, .6, .9, 'barrel'); P(-15.3, 19.4, .6, .6, .9, 'barrel');
   } },
+  range: { name: 'Firing Range', hidden: true, layout() {
+    // covered firing line with three bays, side berms and a sandbag backstop behind the steel
+    const x0 = -(HX - 2.8);
+    for (const z of [-4.4, 0, 4.4]) addBox(x0 + 1.05, z, .8, 2, .86, 'pallet');
+    for (const z of [-6.6, -2.2, 2.2, 6.6]) addBox(x0 + .4, z, 2.6, .12, 2.4, 'wall');
+    addBox(x0 - .7, 0, 2.6, 13.6, 3.05, 'wall', 2.9);
+    addBox(HX - 2.2, 0, 2.6, HZ * 2 - 1, 3, 'sandbag');
+    for (const s of [-1, 1]) addBox(4, s * (HZ - 1.2), HX * 2 - 18, 1.1, 1.3, 'hesco');
+    mark(x0, 0, 'the firing line', false);
+  } },
   desert: { name: 'Desert Compound', layout() {
     addBox(0, 1.8, 3.3, 1.1, 2.2, 'hesco'); addBox(0, -1.8, 3.3, 1.1, 2.2, 'hesco'); mark(0, 0, 'the center bastion', false);
     P(-29, 6, 1.1, 4.4, LOW_H, 'hesco'); P(-29, -7, 1.1, 3.3, LOW_H, 'hesco'); P(-26, 0, 1, 3.6, LOW_H, 'sandbag');
@@ -847,7 +866,7 @@ const MAPS = {
 };
 // Larger fields keep the hand-built centre and fill the rest with generated, mirrored features in the map's style
 function fillField(key) {
-  if (HX <= 36) return;
+  if (HX <= 36 || key === 'range') return;
   const R = mulberry(key.length * 977 + Math.round(HX) * 31);
   const extra = (HX * HZ - 36 * 22) / (36 * 22);
   const fits = (x, z, w, d) => {
@@ -911,7 +930,7 @@ function fillField(key) {
 }
 // cover by the spawn line on big fields
 function spawnCover(key) {
-  if (HX <= 36) return;
+  if (HX <= 36 || key === 'range') return;
   const x = -HX + 7;
   if (key === 'woods') { P(x, 6, 3.6, 1, LOW_H, 'log'); P(x, -7, 3.2, 1, LOW_H, 'log'); }
   else if (key === 'desert') { P(x, 6, 1.1, 4.4, LOW_H, 'hesco'); P(x, -7, 1.1, 3.3, LOW_H, 'hesco'); }
@@ -928,6 +947,7 @@ const THEMES = {
   village: { sky: [[.3, .4, .55], [.72, .75, .78], [.45, .45, .44]], haze: 0xb4bcc2, fog: .0095, sun: [.4, .82, .45], sunCol: 0xfff6ea, sunI: 1.9, hemi: [0xd0dcea, 0x6a645a, .75], exp: .72,
     ground: { base: '#6e6a62', hue: [30, 45], sat: [3, 10], lit: [30, 55], pebbleLit: [50, 75], twigs: [40, 60], cracks: true }, edge: [.6, .7, .5], outer: 0x55603e, hills: 0x86908c,
     grass: { thr: .64, n: 12000, g: [.2, .4, .28], d: [.13, .3, .42], h: .8 }, trees: 'pine', treeN: 160, rocks: 700, rockHSL: [.08, .03] },
+  get range() { return Object.assign({}, THEMES.lumber, { treeN: 150, rocks: 300, grass: Object.assign({}, THEMES.lumber.grass, { n: 16000 }) }); },
   desert: { sky: [[.22, .42, .72], [.86, .84, .76], [.6, .55, .45]], haze: 0xd9cfb6, fog: .0075, sun: [.3, .9, .25], sunCol: 0xfff3d6, sunI: 2.7, hemi: [0xdce6f5, 0x9a7f55, .6], exp: .64,
     ground: { base: '#c2a578', hue: [30, 42], sat: [30, 48], lit: [55, 75], pebbleLit: [55, 80], twigs: [35, 50], ripples: true }, edge: [.98, .92, .8], outer: 0xb89c6e, hills: 0xc2ab84,
     grass: { thr: .74, n: 5000, g: [.14, .35, .4], d: [.11, .3, .5], h: .7 }, trees: 'palm', treeN: 40, rocks: 400, rockHSL: [.09, .25] }
@@ -958,7 +978,7 @@ function loadMap(id, field) {
   buildBoxGrid(); buildNav();
   if (W) { scene.remove(W); W.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
   W = new THREE.Group(); scene.add(W);
-  const th = THEMES[id]; applyTheme(th); buildWorld(th, id);
+  const th = THEMES[id]; applyTheme(th); buildWorld(th, id); buildRange();
   for (const b of bbs) b.on = false;
   litterN = 0; litterI = 0; litter.count = 0;
 }
@@ -1427,7 +1447,9 @@ function prof(pts, depth, bevel, holes) {
   return g;
 }
 // a grip frame: where the palm presses (p), which way the fingers point (Y), which way the palm faces (Z), and the grip radius
-const gripFrame = (p, Y, Z, r) => ({ p: new V3(...p), Y: new V3(...Y).normalize(), Z: new V3(...Z).normalize(), r });
+// a grip on the gun: p is the centre of what the hand closes round, Z points from the palm toward it, Y runs from the wrist
+// toward the knuckles; the grip axis is Y x Z. Y is squared up against Z so the hand's rotation is a true rotation.
+const gripFrame = (p, Y, Z, r) => { const z = new V3(...Z).normalize(), x = new V3(...Y).cross(z).normalize(); return { p: new V3(...p), Y: z.clone().cross(x), Z: z, r }; };
 function buildGunModel(kind, optic, hi, wrap) {
   const g = new THREE.Group();
   const P_ = (geo, mat, x, y, z, rx, parent) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); if (rx) m.rotation.x = rx; m.castShadow = true; (parent || g).add(m); return m; };
@@ -1694,37 +1716,65 @@ function mergeStatic(group) {
 const allySprite = (() => { const c = mkCanvas(64, 64), x = c.getContext('2d'); x.fillStyle = '#5aa8ff'; x.beginPath(); x.moveTo(16, 22); x.lineTo(48, 22); x.lineTo(32, 46); x.closePath(); x.fill(); return new THREE.CanvasTexture(c); })();
 const KNEEPAD = new THREE.MeshStandardMaterial({ color: 0x2b2a26, roughness: .6 });
 const RIFLE_POSE = new V3(.1, .41, .27), PISTOL_POSE = new V3(.03, .44, .44);
-// a gloved hand built from a palm and jointed fingers. Origin at the wrist, fingers along +y, palm facing +z.
+// a gloved fist shaped to the thing it holds: the palm lies flat against the grip, the fingers wrap round the front
+// and the thumb closes round the back. Origin at the wrist, palm toward +z; the grip runs along local x,
+// centred HAND_CY up the hand and (r + HAND_Z) in front of the palm.
+const HAND_CY = .072, HAND_Z = .014, _handGeo = {};
+function handGeo(r) {
+  const k = Math.round(clamp(r, .008, .05) * 500); if (_handGeo[k]) return _handGeo[k];
+  r = k / 500;
+  const zc = r + HAND_Z;
+  // a ring segment round the grip, theta measured from the palm side (0) over the front (+pi/2) to the far side (pi)
+  const arc = (ri, ro, t0, t1, w, x) => {
+    const sh = new THREE.Shape(), f0 = Math.PI - t1, f1 = Math.PI - t0;
+    sh.absarc(0, 0, ro, f0, f1, false); sh.absarc(0, 0, ri, f1, f0, true);
+    const g = new THREE.ExtrudeGeometry(sh, { depth: w, bevelEnabled: true, bevelThickness: .004, bevelSize: .004, bevelSegments: 2, curveSegments: 14 });
+    g.translate(0, 0, -w / 2); g.rotateY(-Math.PI / 2); g.translate(x, HAND_CY, zc); return g;
+  };
+  const S = clamp(.088 / (r + .011), 1.6, 3.4), T = clamp(.062 / (r + .012), 1.1, 2.3);
+  const palm = new THREE.BoxGeometry(.08, HAND_CY + .006, .026); palm.translate(0, (HAND_CY + .006) / 2, .001);
+  return _handGeo[k] = {
+    palm,
+    fingers: arc(r + .001, r + .02, 0, S, .072, 0),
+    // the index finger sits a little further round than the others, like a real grip
+    index1: arc(r + .001, r + .019, 0, S * .92, .018, .033), index0: arc(r + .001, r + .019, 0, S * .92, .018, -.033),
+    thumb1: arc(r + .002, r + .021, -T, -.15, .02, .03), thumb0: arc(r + .002, r + .021, -T, -.15, .02, -.03),
+    knuckle: (() => { const g = new THREE.CylinderGeometry(.012, .012, .084, 8); g.rotateZ(Math.PI / 2); g.translate(0, HAND_CY + .002, .003); return g; })()
+  };
+}
 function makeHand(mat, left) {
   const g = new THREE.Group(), s = left ? -1 : 1;
-  const box = (w, h, d, parent, x, y, z) => { const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); m.position.set(x, y, z); m.castShadow = true; parent.add(m); return m; };
-  box(.078, .088, .03, g, 0, .046, 0);
-  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(.044, .047, .045, 10), mat); cuff.position.y = -.01; cuff.scale.z = .72; g.add(cuff);
-  const fingers = [];
-  [.028, .0095, -.0095, -.027].forEach((fx, i) => {
-    const k1 = new THREE.Group(); k1.position.set(fx * s, .09, .002); g.add(k1);
-    box(.0185, .042 - i * .002, .02, k1, 0, .021, 0);
-    const k2 = new THREE.Group(); k2.position.y = .042 - i * .002; k1.add(k2);
-    box(.017, .034 - i * .003, .018, k2, 0, .016, 0);
-    fingers.push([k1, k2]);
-  });
-  const th = new THREE.Group(); th.position.set(.036 * s, .026, .012); th.rotation.set(.3, 0, -.8 * s); g.add(th);
-  box(.022, .04, .022, th, 0, .02, 0);
-  const th2 = new THREE.Group(); th2.position.y = .04; th.add(th2); box(.019, .032, .019, th2, 0, .015, 0);
-  g.userData.fingers = fingers; g.userData.thumb = [th, th2];
-  poseHand(g, 1.2, 1.2, .6);
+  const parts = {};
+  // index and thumb belong on the side of the hand toward the muzzle / top of the grip
+  for (const k of ['palm', 'fingers', 'index' + (left ? 0 : 1), 'thumb' + (left ? 0 : 1), 'knuckle']) { const m = new THREE.Mesh(handGeo(.025)[k], mat); m.castShadow = true; g.add(m); parts[k] = m; }
+  parts.fingers.position.x = -.008 * s;
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(.043, .046, .045, 10), mat); cuff.position.y = -.012; cuff.scale.z = .7; g.add(cuff);
+  g.userData.parts = parts; g.userData.gripK = -1;
+  setGrip(g, .025);
   return g;
 }
-// curl: how far the fingers close round a grip; index can differ (straight along the frame or on the trigger)
-function poseHand(h, curl, index, thumb) {
-  const f = h.userData.fingers; if (!f) return;
-  for (let i = 0; i < 4; i++) { const c = i === 0 ? index : curl; f[i][0].rotation.x = c; f[i][1].rotation.x = c * 1.05; }
-  const t = h.userData.thumb; t[0].rotation.x = .3 + thumb * .7; t[1].rotation.x = thumb * .8;
+// close the hand round something of radius r (half its thickness)
+function setGrip(h, r) {
+  const k = Math.round(clamp(r, .008, .05) * 500); if (h.userData.gripK === k) return;
+  h.userData.gripK = k; const geo = handGeo(r), p = h.userData.parts;
+  for (const n in p) p[n].geometry = geo[n];
 }
 // wrist position and hand rotation for a grip frame on a gun, given the gun's position and rotation in the same space
 const _fm = new THREE.Matrix4(), _fx = new V3();
 function frameQuat(fr, gunQ, out) { _fx.crossVectors(fr.Y, fr.Z).normalize(); _fm.makeBasis(_fx, fr.Y, fr.Z); return out.setFromRotationMatrix(_fm).premultiply(gunQ); }
-function frameWrist(fr, gunPos, gunQ, out) { return out.copy(fr.Y).multiplyScalar(-.046).addScaledVector(fr.Z, -(fr.r + .016)).add(fr.p).applyQuaternion(gunQ).add(gunPos); }
+// A support hand that cannot reach its spot on the handguard does what a real shooter does: the shoulder rolls
+// forward a little, then the hand slides back along the handguard until the arm reaches. Moves S and W in place.
+const _ra = new V3(), _rs = new V3();
+function reachGrip(S0, S, W, fr, gunQ, reach) {
+  S.copy(S0);
+  let over = W.distanceTo(S) - reach; if (over <= 0) return;
+  S.lerp(W, Math.min(over, .09) / W.distanceTo(S));
+  _ra.crossVectors(fr.Y, fr.Z).normalize().applyQuaternion(gunQ);
+  // slide toward whichever end of the grip is nearer the shoulder
+  if (_rs.subVectors(S, W).dot(_ra) < 0) _ra.negate();
+  for (let i = 0; i < 14 && W.distanceTo(S) > reach; i++) W.addScaledVector(_ra, .012);
+}
+function frameWrist(fr, gunPos, gunQ, out) { return out.copy(fr.Y).multiplyScalar(-HAND_CY).addScaledVector(fr.Z, -(fr.r + HAND_Z)).add(fr.p).applyQuaternion(gunQ).add(gunPos); }
 
 // ghillie suit: hundreds of frayed jute strips hung off the body
 const STRAND_GEO = (() => { const g = new THREE.PlaneGeometry(.036, 1, 1, 3); g.translate(0, -.5, 0); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, p.getY(i) * p.getY(i) * .18); g.computeVertexNormals(); return g; })();
@@ -1934,7 +1984,7 @@ function spawnBB(owner, spec, x, y, z, dx, dy, dz, tracer) {
   for (const b of bbs) if (!b.on) {
     const v = spec.v0 * rand(.985, 1.015);
     Object.assign(b, { on: true, x, y, z, vx: dx * v, vy: dy * v, vz: dz * v, k: spec.k * rand(.98, 1.02), hop: GRAV * spec.hopR * rand(.96, 1.04) / spec.v0, spin: 1, side: gauss() * .035,
-      life: 3.5, team: owner.team, owner, nm: 0, bounced: false, tracer, ox: x, oz: z });
+      life: 3.5, team: owner.team, owner, nm: 0, bounced: false, tracer, ox: x, oz: z, born: game.time });
     return b;
   }
   return null;
@@ -2132,7 +2182,7 @@ function pathAt(keys, p, out) {
 // which grip a timed key belongs to, so the hand turns to match ('L' support grip, 'M' magazine/shell, null = free)
 function gripAt(keys, p) { let k = keys[0]; for (const q of keys) if (q[0] <= p) k = q; return k[2]; }
 const _wl = new V3(), _wb = new V3(), _wu = new V3(), _tv = new V3(), _gp = new V3(), _gqw = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _fq2 = new THREE.Quaternion();
-const _pouch = new V3(-.05, -.5, -.16), _dump = new V3(-.24, -.62, .02);
+const _vsL = new V3(), _pouch = new V3(-.05, -.5, -.16), _dump = new V3(-.24, -.62, .02);
 function updateVMArms() {
   const m = vm.model, a = vm.arms;
   const rp = pl.reloading > 0 ? 1 - pl.reloading / pl.reloadT : -1, empty = pl.reloadEmpty;
@@ -2151,7 +2201,7 @@ function updateVMArms() {
   m.mag.rotation.set(0, 0, 0);
   const home = () => { m.mag.position.copy(m.magHome); m.mag.visible = true; };
   // wrist position for holding the magazine (or a shell) at a point given in gun space
-  const magW = (pt, out) => { const f = m.fM; return out.copy(f.Y).multiplyScalar(-.046).addScaledVector(f.Z, -(f.r + .016)).add(pt).applyQuaternion(_gqw).add(_gp); };
+  const magW = (pt, out) => { const f = m.fM; return out.copy(f.Y).multiplyScalar(-HAND_CY).addScaledVector(f.Z, -(f.r + HAND_Z)).add(pt).applyQuaternion(_gqw).add(_gp); };
   if (m.shell) m.shell.visible = false;
   if (rp >= 0 && gun.key === 'shotgun') {
     // feeding shells one at a time from the side saddle into the loading port under the receiver
@@ -2161,7 +2211,7 @@ function updateVMArms() {
     else if (el > T - .3) keys = [[T - .3, saddle, 'M'], [T, fLp.clone(), 'L']];
     else { const c = Math.floor((el - .25) / .5), t0 = .25 + c * .5; keys = [[t0, saddle, 'M'], [t0 + .17, port, 'M'], [t0 + .3, portIn, 'M'], [t0 + .36, port, 'M'], [t0 + .5, saddle, 'M']]; const u = (el - t0) / .5; if (u > .04 && u < .62 && m.shell) { m.shell.visible = true; } }
     pathAt(keys, el, _gl); lFrame = gripAt(keys, el) === 'L' ? m.fL : m.fM; lOnGrip = gripAt(keys, el) === 'L';
-    if (m.shell && m.shell.visible) { m.g.worldToLocal(m.shell.position.copy(_gl).addScaledVector(_tv.copy(m.fM.Y).applyQuaternion(_gqw), .07)); m.shell.rotation.set(.3, 0, 0); }
+    if (m.shell && m.shell.visible) { m.g.worldToLocal(m.shell.position.copy(_gl).addScaledVector(_tv.copy(m.fM.Y).applyQuaternion(_gqw), HAND_CY).addScaledVector(_wb.copy(m.fM.Z).applyQuaternion(_gqw), m.fM.r + HAND_Z)); m.shell.rotation.set(.3, 0, 0); }
     home();
   } else if (rp >= 0) {
     const well = magW(_wl.copy(m.magLocal), new V3()), below = magW(_wb.copy(m.magLocal).add(_tv.set(0, -.08, .012)), new V3()), seated = magW(_wu.copy(m.magLocal).add(_tv.set(0, .007, 0)), new V3());
@@ -2174,7 +2224,7 @@ function updateVMArms() {
     pathAt(keys, rp, _gl);
     const gk = gripAt(keys, rp); lFrame = gk === 'L' ? m.fL : gk === 'M' ? m.fM : null; lOnGrip = gk === 'L';
     // the magazine rides in the palm while it is in the hand
-    const attach = tilt => { const local = m.g.worldToLocal(_tv.copy(_gl).addScaledVector(_wb.copy(m.fM.Y).applyQuaternion(_gqw), .046).addScaledVector(_wu.copy(m.fM.Z).applyQuaternion(_gqw), m.fM.r + .016)); m.mag.position.copy(local.sub(m.magLocal).add(m.magHome)); m.mag.rotation.x = tilt; m.mag.visible = true; };
+    const attach = tilt => { const local = m.g.worldToLocal(_tv.copy(_gl).addScaledVector(_wb.copy(m.fM.Y).applyQuaternion(_gqw), HAND_CY).addScaledVector(_wu.copy(m.fM.Z).applyQuaternion(_gqw), m.fM.r + HAND_Z)); m.mag.position.copy(local.sub(m.magLocal).add(m.magHome)); m.mag.rotation.x = tilt; m.mag.visible = true; };
     if (empty) {
       if (rp < .07) home();
       else if (rp < .32) { const tt = (rp - .07) * pl.reloadT; home(); m.mag.position.y -= 4.9 * tt * tt; m.mag.position.z += .15 * tt; m.mag.rotation.x = tt * 2.5; m.mag.rotation.z = tt * 1.2; }
@@ -2205,15 +2255,15 @@ function updateVMArms() {
   ik(VM_SHOULDER_R, _gr, .3, .29, POLE_R, vm.E, vm.H); placeLimb(a.upR, VM_SHOULDER_R, vm.E, .058); placeLimb(a.foR, vm.E, vm.H, .049);
   a.hR.position.copy(vm.H); frameQuat(m.fR, _gqw, a.hR.quaternion);
   if (m.bolt && vm.boltA > 0) a.hR.quaternion.slerp(a.foR.quaternion, Math.min(1, Math.sin((1 - vm.boltA) * Math.PI) * 2));
-  ik(VM_SHOULDER_L, _gl, .3, .29, POLE_L, vm.E, vm.H); placeLimb(a.upL, VM_SHOULDER_L, vm.E, .058); placeLimb(a.foL, vm.E, vm.H, .049);
+  if (lOnGrip && lFrame === m.fL) reachGrip(VM_SHOULDER_L, _vsL, _gl, lFrame, _gqw, .585); else _vsL.copy(VM_SHOULDER_L);
+  ik(_vsL, _gl, .3, .29, POLE_L, vm.E, vm.H); placeLimb(a.upL, _vsL, vm.E, .058); placeLimb(a.foL, vm.E, vm.H, .049);
   a.hL.position.copy(vm.H);
   // turn the hand toward its grip, blending from the forearm's own direction as it arrives
   _hq.copy(a.foL.quaternion);
   if (lFrame) { frameQuat(lFrame, _gqw, _fq2); _hq.slerp(_fq2, .85); }
   a.hL.quaternion.slerp(_hq, vm.handInit ? .35 : 1); vm.handInit = true;
-  // fingers: trigger finger on the trigger when aiming, along the frame otherwise; support hand closes on what it holds
-  poseHand(a.hR, 1.25, pl.ads > .5 || keys.Mouse0 ? .75 : .25, .7);
-  poseHand(a.hL, lOnGrip ? (gun.side ? 1.0 : 1.1) : lFrame ? 1.15 : .7, lOnGrip ? (gun.side ? 1.0 : 1.1) : lFrame ? 1.15 : .6, lOnGrip ? .9 : .5);
+  setGrip(a.hR, m.bolt && vm.boltA > 0 ? .009 : m.fR.r);
+  setGrip(a.hL, lFrame ? lFrame.r : .02);
 }
 
 /* ================= game state ================= */
@@ -2260,6 +2310,7 @@ function setupMatch() {
   player.ghillie = settings.loadout === 'sniper';
   const n = +settings.enemies;
   if (netGame && me) {} else if (mm && mm.red) { for (const b of mm.blue) makeUnit(0, b.name, false, b.kit); for (const b of mm.red) makeUnit(1, b.name, false, b.kit); }
+  else if (curMap === 'range') {}
   else {
     if (settings.mode === 'squad') for (let i = 0; i < n - 1; i++) makeUnit(0, CALLSIGNS[i], false, KIT_ORDER[(i + 1) % KIT_ORDER.length]);
     for (let i = 0; i < n; i++) makeUnit(1, CALLSIGNS[20 + i], false, KIT_ORDER[i % KIT_ORDER.length]);
@@ -2279,6 +2330,8 @@ function startRound() {
   Object.assign(pl, { yaw: player.team ? Math.PI / 2 : -Math.PI / 2, pitch: 0, reloading: 0, cd: 0, ads: 0, adsToggle: false, stamina: 1, breath: 1, lean: 0, gasp: 0, recoilP: 0, swapT: 0, alt: false, altK: 0, flipT: 0, ringT: 0, rk: 0, reloadT: 1, reloadEmpty: false });
   for (const t of teamIntel) t.t = -99;
   game.state = 'countdown'; game.cdT = 3.2; game.roundT = ROUND_TIME;
+  $('#hud').classList.toggle('range', RANGE.on && !netGame); $('#rangePanel').hidden = !(RANGE.on && !netGame);
+  if (RANGE.on && !netGame) { game.state = 'live'; game.cdT = 0; announce('FIRING RANGE', 'Steel from 10 to 100 m · L switches gun · unlimited ammo', 'var(--rag)', 3); }
   $('#feed').innerHTML = ''; $('#vignette').style.opacity = 0; $('#spec').hidden = true;
   $('#roundLbl').textContent = `${MAPS[curMap].name} · ${mm && mm.red ? mm.playlist.name + ' · ' : ''}Round ${game.round} · first to ${WIN_ROUNDS}`;
   updateRoster(); updateAmmo();
@@ -2489,6 +2542,15 @@ function updateBBs(dt) {
       }
       if (ny < 0) { const t = b.y / (b.y - ny); if (t < tHit) { tHit = t; kind = 'ground'; axis = 1; sign = 1; } }
       if ((Math.abs(nx) > HX || Math.abs(nz) > HZ) && tHit > 1) { tHit = .99; kind = 'net'; }
+      if (RANGE.on && nx > b.x) {
+        const rh = rangeHit(b.x, b.y, b.z, nx, ny, nz);
+        if (rh && rh.t < tHit) {
+          const ix = b.x + (nx - b.x) * rh.t, iy = b.y + (ny - b.y) * rh.t, iz = b.z + (nz - b.z) * rh.t;
+          rangeStrike(rh, b, Math.hypot(nvx, nvy, nvz)); puff(ix - .02, iy, iz, 0xdedbd0, .03, .2);
+          b.x = ix - .006; b.y = iy; b.z = iz; b.vx = -nvx * .3; b.vy = nvy * .3 + rand(-.4, 1); b.vz = nvz * .3 + gauss() * 1.5; b.bounced = true; b.spin *= .2;
+          continue;
+        }
+      }
       const sp = Math.hypot(nvx, nvy, nvz);
       const uh = (!b.bounced && sp > 8) ? hitUnitTest(b, b.x, b.y, b.z, nx, ny, nz) : null;
       // foliage: a BB entering a bush often clips leaves and twigs and is deflected
@@ -2536,6 +2598,102 @@ function updateBBs(dt) {
   }
   _s.set(1, 1, 1);
   bbMesh.count = n; bbMesh.instanceMatrix.needsUpdate = true; if (bbMesh.instanceColor) bbMesh.instanceColor.needsUpdate = true;
+}
+
+/* ================= firing range ================= */
+// Practice lane: hanging steel plates and silhouettes from 10 to 100 m, one on a moving trolley.
+// Plates ring and swing when hit; the ring arrives late from far plates, just like the real thing.
+const RANGE = { on: false, t: [], stats: { best: 0 }, last: '' };
+const RANGE_SET = [
+  [10, -3.2, 'plate', .1], [15, 2.6, 'plate', .1], [25, -1, 'sil'], [35, 4.2, 'plate', .15],
+  [50, -4.6, 'sil'], [65, 1.6, 'plate', .2], [80, -2.2, 'sil'], [100, 3.6, 'plate', .3]
+];
+const rangeX0 = () => -(HX - 2.8);
+function buildRange() {
+  RANGE.t.length = 0; RANGE.on = curMap === 'range';
+  if (!RANGE.on) return;
+  const steelWhite = new THREE.MeshStandardMaterial({ color: 0xf4f2e8, emissive: 0x6a6860, roughness: .5, metalness: .1 });
+  const steelOrange = new THREE.MeshStandardMaterial({ color: 0xf06a28, emissive: 0x5a2008, roughness: .5, metalness: .1 });
+  const post = new THREE.MeshStandardMaterial({ color: 0x3b3b38, roughness: .7, metalness: .5 });
+  const chain = new THREE.MeshStandardMaterial({ color: 0x8a8a84, roughness: .4, metalness: .8 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x9a7a52, roughness: .9 });
+  const add = (geo, mat, parent, x, y, z) => { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; m.receiveShadow = true; parent.add(m); return m; };
+  const make = (d, z, type, r, mover) => {
+    const x = rangeX0() + d, g = new THREE.Group(); g.position.set(x, 0, z); W.add(g);
+    const sil = type === 'sil', w = sil ? .45 : r * 2, h = sil ? .75 : r * 2, hb = sil ? 1.75 : 1.45;
+    // stand: two legs and a cross bar the plate hangs from
+    const span = w / 2 + .22;
+    if (!mover) for (const s of [-1, 1]) add(new THREE.BoxGeometry(.05, hb + .05, .05), post, g, .05, (hb + .05) / 2, s * span);
+    else { add(new THREE.BoxGeometry(.5, .2, .6), post, g, 0, .1, 0); for (const s of [-1, 1]) add(new THREE.BoxGeometry(.05, hb - .2, .05), post, g, .05, .2 + (hb - .2) / 2, s * span); }
+    add(new THREE.CylinderGeometry(.018, .018, span * 2 + .06, 8), post, g, .05, hb + .02, 0).rotation.x = Math.PI / 2;
+    const pivot = new THREE.Group(); pivot.position.set(.05, hb, 0); g.add(pivot);
+    for (const s of [-1, 1]) add(new THREE.BoxGeometry(.008, .06, .008), chain, pivot, 0, -.03, s * Math.min(w / 2 - .02, .12));
+    if (sil) {
+      add(new THREE.BoxGeometry(.014, h - .17, w), steelOrange, pivot, 0, -.06 - (h - .17) / 2 - .17, 0);
+      add(new THREE.BoxGeometry(.014, .17, .17), steelOrange, pivot, 0, -.06 - .085, 0);
+    } else {
+      const disc = add(new THREE.CylinderGeometry(r, r, .014, 28), steelWhite, pivot, 0, -.06 - r, 0); disc.rotation.z = Math.PI / 2;
+    }
+    // distance board at the foot of the stand, readable from the firing line
+    const c = mkCanvas(128, 64), cx = c.getContext('2d');
+    cx.fillStyle = '#efe9d6'; cx.fillRect(0, 0, 128, 64); cx.fillStyle = '#1c1c1a'; cx.font = 'bold 40px sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle'; cx.fillText(d + ' m', 64, 34);
+    const sign = add(new THREE.PlaneGeometry(.5, .25), new THREE.MeshStandardMaterial({ map: new THREE.CanvasTexture(c), roughness: .9 }), g, -.05, .35, -(span + .35));
+    sign.rotation.y = -Math.PI / 2; add(new THREE.BoxGeometry(.04, .3, .04), wood, g, -.02, .15, -(span + .35));
+    const tg = { g, pivot, d, x, z, z0: z, cy: hb - .06 - h / 2, w, h, r, sil, mover, ang: 0, av: 0, hits: 0 };
+    RANGE.t.push(tg); return tg;
+  };
+  for (const [d, z, type, r] of RANGE_SET) make(d, z, type, r);
+  make(40, 0, 'sil', 0, true);
+  // the mover's rail
+  const rail = new THREE.Mesh(new THREE.BoxGeometry(.12, .04, 15), post); rail.position.set(rangeX0() + 40, .02, 0); rail.receiveShadow = true; W.add(rail);
+}
+// where a BB path from p to q first crosses a target's face, as a fraction of the step
+function rangeHit(px, py, pz, qx, qy, qz) {
+  let best = null, bt = 2;
+  for (const tg of RANGE.t) {
+    if (!(px < tg.x && qx >= tg.x)) continue;
+    const t = (tg.x - px) / (qx - px), y = py + (qy - py) * t - tg.cy, z = pz + (qz - pz) * t - tg.z;
+    const hit = tg.sil ? (Math.abs(z) < tg.w / 2 && y > -tg.h / 2 && y < tg.h / 2 - .17) || (Math.abs(z) < .085 && y >= tg.h / 2 - .17 && y < tg.h / 2) : y * y + z * z < tg.r * tg.r;
+    if (hit && t < bt) { bt = t; best = { t, tg, dy: y, dz: z }; }
+  }
+  return best;
+}
+function rangeStrike(rh, b, sp) {
+  const tg = rh.tg;
+  tg.av += Math.min(4, sp * .05) * (tg.sil ? .6 : 1.2 / (tg.r * 6));
+  sndDing(tg.x, tg.z, tg.sil ? 900 : 2600 - tg.r * 4000);
+  if (b.bounced || b.owner !== player) return;
+  tg.hits++; game.stats.hits++; hitmarkT = .3;
+  const dist = Math.hypot(tg.x - b.ox, tg.z - b.oz), flight = game.time - (b.born || game.time);
+  game.stats.longest = Math.max(game.stats.longest, dist);
+  const where = tg.sil ? (rh.dy >= tg.h / 2 - .17 ? 'head' : Math.abs(rh.dz) < .08 && Math.abs(rh.dy) < .14 ? 'centre mass' : 'body') : Math.hypot(rh.dy, rh.dz) < tg.r * .35 ? 'centre' : 'edge';
+  RANGE.last = `HIT ${tg.d} m${tg.mover ? ' mover' : ''} · ${where} · ${flight.toFixed(2)} s flight`;
+  RANGE.lastT = 4;
+}
+// steel rings like a bell; the sound takes distance / 343 seconds to come back to the shooter
+function sndDing(x, z, f) {
+  if (!AC) return;
+  const s = spatial(x, z), t = AC.currentTime + s.d / 343, o = outNode(Math.max(.12, Math.min(.5, 2.4 / (1 + s.d * .08))), s.pan, s.d * .4);
+  osc(o, t, 'sine', f, f * .985, .001, .7, .35); osc(o, t, 'sine', f * 2.76, f * 2.7, .001, .35, .14); nz(o, t, f * 1.6, 6, .001, .03, 'bandpass', .3);
+}
+function updateRange(dt) {
+  if (!RANGE.on) return;
+  for (const tg of RANGE.t) {
+    if (tg.mover) { tg.z = Math.sin(game.time * .24) * 6.2; tg.g.position.z = tg.z; }
+    tg.av += (-tg.ang * 38 - tg.av * 1.6) * dt; tg.ang += tg.av * dt; tg.pivot.rotation.z = -tg.ang;
+  }
+  // unlimited ammo on the range
+  if (pl.mags) while (pl.mags.length < gun.mags - 1) pl.mags.push(gun.mag);
+  RANGE.lastT = (RANGE.lastT || 0) - dt;
+  const st = game.stats, acc = st.fired ? Math.round(st.hits / st.fired * 100) : 0;
+  $('#rgStats').textContent = `${st.hits} hits / ${st.fired} shots · ${acc}% · best ${st.longest.toFixed(0)} m`;
+  $('#rgLast').textContent = RANGE.lastT > 0 ? RANGE.last : '';
+}
+function rangeNextGun() {
+  const ks = Object.keys(LOADOUTS).filter(k => !LOADOUTS[k].side), i = ks.indexOf(settings.loadout);
+  settings.loadout = ks[(i + 1) % ks.length]; saveSettings();
+  const keep = game.stats; setupMatch(); game.stats = keep;
+  announce(LOADOUTS[settings.loadout].name, null, 'var(--fg)', 1.2);
 }
 
 /* ================= bot AI ================= */
@@ -2879,7 +3037,7 @@ function updateOut(u, dt) {
 }
 
 /* ================= procedural animation ================= */
-const S_L = new V3(-.19, .46, 0), S_R = new V3(.19, .46, 0);
+const S_L = new V3(-.19, .46, 0), S_R = new V3(.19, .46, 0), _sL = new V3();
 const POLE_BL = new V3(-.6, -1, -.3), POLE_BR = new V3(.7, -1, -.4), POLE_UP = new V3(-1, 0, .3), POUCH = new V3(-.05, .26, .2);
 const _gq = new THREE.Quaternion(), _hl = new V3(), _hr = new V3(), _a1 = new V3(), _a2 = new V3();
 function animateRig(u, dt) {
@@ -2929,7 +3087,7 @@ function animateRig(u, dt) {
   let lFr = null;
   if (!u.alive) _hl.set(-.13, 1.0, .12);
   else if (reloading) {
-    const well = _a1.copy(gm.fM.Y).multiplyScalar(-.046).addScaledVector(gm.fM.Z, -(gm.fM.r + .016)).add(gm.magLocal).applyQuaternion(_gq).add(g.position);
+    const well = _a1.copy(gm.fM.Y).multiplyScalar(-HAND_CY).addScaledVector(gm.fM.Z, -(gm.fM.r + HAND_Z)).add(gm.magLocal).applyQuaternion(_gq).add(g.position);
     const grip = frameWrist(gm.fL, g.position, _gq, _a2);
     if (rp01 < .2) _hl.copy(grip).lerp(well, ease(rp01 / .2)); else if (rp01 < .45) _hl.copy(well).lerp(POUCH, ease((rp01 - .2) / .25));
     else if (rp01 < .7) _hl.copy(POUCH).lerp(well, ease((rp01 - .45) / .25)); else _hl.copy(well).lerp(grip, ease((rp01 - .7) / .3));
@@ -2937,9 +3095,10 @@ function animateRig(u, dt) {
     gm.mag.visible = !(rp01 > .22 && rp01 < .62);
   } else { frameWrist(gm.fL, g.position, _gq, _hl); lFr = gm.fL; gm.mag.visible = true; }
   ik(S_R, _hr, .29, .27, POLE_BR, r.E, r.H); placeLimb(r.upR, S_R, r.E, .064); r.elR.position.copy(r.E); placeLimb(r.foR, r.E, r.H, .05); r.handR.position.copy(r.H); frameQuat(gm.fR, _gq, r.handR.quaternion);
-  ik(S_L, _hl, .29, .27, u.alive ? POLE_BL : POLE_UP, r.E, r.H); placeLimb(r.upL, S_L, r.E, .064); r.elL.position.copy(r.E); placeLimb(r.foL, r.E, r.H, .05); r.handL.position.copy(r.H);
+  if (lFr === gm.fL) reachGrip(S_L, _sL, _hl, gm.fL, _gq, .555); else _sL.copy(S_L);
+  ik(_sL, _hl, .29, .27, u.alive ? POLE_BL : POLE_UP, r.E, r.H); placeLimb(r.upL, _sL, r.E, .064); r.elL.position.copy(r.E); placeLimb(r.foL, r.E, r.H, .05); r.handL.position.copy(r.H);
   if (lFr) frameQuat(lFr, _gq, r.handL.quaternion); else r.handL.quaternion.copy(r.foL.quaternion);
-  if (u.rig && (u.rig.poseK = (u.rig.poseK || 0) + 1) % 3 === 0) { poseHand(r.handR, 1.25, .3, .7); poseHand(r.handL, lFr ? 1.1 : u.alive ? .8 : .15, lFr ? 1.1 : u.alive ? .7 : .1, lFr ? .9 : .3); }
+  setGrip(r.handR, gm.fR.r); setGrip(r.handL, lFr ? lFr.r : u.alive ? gm.fM.r : .04);
   r.rag.visible = !u.alive;
   if (!u.alive) r.rag.rotation.y = Math.sin(game.time * 6 + u.seed) * .4;
   if (r.marker) r.marker.visible = u.alive;
@@ -3154,6 +3313,7 @@ function drawMap() {
     mctx.beginPath(); mctx.arc(X(u.x), Y(u.z), (u.alive ? 5 : 3.5) * (HX > 36 ? .7 : 1), 0, TAU); mctx.fill();
   }
   mctx.globalAlpha = 1;
+  if (RANGE.on) { mctx.fillStyle = '#ff8a3d'; for (const tg of RANGE.t) mctx.fillRect(X(tg.x) - 2, Y(tg.z) - 2, 4, 4); }
   if (player) {
     const px = X(player.x), pz = Y(player.z), a = player.ang;
     mctx.fillStyle = player.alive ? '#efecd9' : 'rgba(239,236,217,.4)';
@@ -3238,10 +3398,11 @@ function frame(now) {
   updatePlayer(dt);
   if (!player.alive) updateSpectator(dt);
   playerSpot(dt);
-  updateBBs(dt);
+  updateBBs(dt); updateRange(dt);
   for (const u of units) animateRig(u, dt);
   if (game.state === 'live') game.roundT -= dt;
-  if (game.state === 'live' && (!netGame || net.host)) {
+  if (RANGE.on && !netGame) {}
+  else if (game.state === 'live' && (!netGame || net.host)) {
     const a = aliveCount(0), b = aliveCount(1);
     if (b === 0) endRound(0, 'Red team eliminated');
     else if (a === 0) endRound(1, 'Blue team eliminated');
@@ -3311,6 +3472,7 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   if (game.paused || e.repeat) return;
   if (e.code === 'KeyR') startReload();
+  if (e.code === 'KeyL' && RANGE.on && playing()) rangeNextGun();
   if (e.code === 'KeyB' && gun.auto) { pl.auto = !pl.auto; sndClick(2200, .3); updateAmmo(); }
   if (e.code === 'KeyT') swapOptic();
   if (e.code === 'KeyM') voiceMute();
@@ -3355,9 +3517,9 @@ syncMenu();
 function begin() {
   if (!worldReady) return;
   initAudio();
-  const ids = Object.keys(MAPS);
-  const id = settings.map === 'random' ? ids[randi(0, ids.length - 1)] : settings.map;
-  if (id !== curMap || settings.field !== curField) loadMap(id, settings.field);
+  const ids = Object.keys(MAPS).filter(k => !MAPS[k].hidden), range = settings.mode === 'range';
+  const id = range ? 'range' : settings.map === 'random' ? ids[randi(0, ids.length - 1)] : settings.map, field = range ? 'range' : settings.field;
+  if (id !== curMap || field !== curField) loadMap(id, field);
   $('#menu').hidden = true; $('#end').hidden = true; $('#pause').hidden = true; $('#hud').hidden = false;
   game.paused = false; $('#sb').textContent = 0; $('#sr').textContent = 0;
   setupMatch(); requestLock();
@@ -3446,7 +3608,7 @@ function buildLobby() {
   mm.red = Array.from({ length: n }, (_, i) => bot(i, 1));
   const avg = a => a.reduce((s, b) => s + b.rating, 0) / Math.max(1, a.length);
   mm.diff = diffFor(avg(mm.red));
-  const ids = Object.keys(MAPS).sort(() => Math.random() - .5);
+  const ids = Object.keys(MAPS).filter(k => !MAPS[k].hidden).sort(() => Math.random() - .5);
   mm.maps = (P.vote ? ids.slice(0, 3) : ids.slice(0, 1)).map(id => ({ id, votes: 0 }));
   mm.myVote = null; mm.phase = 'lobby'; mm.t0 = performance.now(); mm.voteT = 9;
   const row = (p, me) => `<li class="${me ? 'me' : ''}"><span>${esc(p.name)}${me ? '' : '<span class="ai">AI</span>'}<small>${esc(p.role)}</small></span>${rankHTML(p.rating)}<b>${p.rating}</b></li>`;
