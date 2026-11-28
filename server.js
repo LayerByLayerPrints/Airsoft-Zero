@@ -21,7 +21,8 @@ const MAPS = ['lumber', 'woods', 'village', 'desert'];
 // form: seconds to wait for more players once the minimum is reached
 const PLAYLISTS = {
   quick: { name: 'Quick play', min: 2, max: 8, team: 4, form: 8, ranked: false },
-  ranked: { name: 'Ranked', min: 2, max: 10, team: 5, form: 12, ranked: true }
+  ranked: { name: 'Ranked', min: 2, max: 10, team: 5, form: 12, ranked: true },
+  big: { name: 'Big battle', min: 2, max: 24, team: 12, form: 15, ranked: false }
 };
 const MAX_ROOM = 10;
 // Voice chat connects players' browsers directly. A few strict networks need a TURN relay for that; set
@@ -54,8 +55,8 @@ const server = http.createServer((req, res) => {
 /* ---------- players ---------- */
 const wss = new WebSocketServer({ server, maxPayload: 32 * 1024 });
 const clients = new Map();
-const queues = { quick: [], ranked: [] };
-const forming = { quick: 0, ranked: 0 };
+const queues = { quick: [], ranked: [], big: [] };
+const forming = { quick: 0, ranked: 0, big: 0 };
 const rooms = new Map();
 let nextId = 1;
 
