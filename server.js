@@ -24,6 +24,9 @@ const PLAYLISTS = {
   ranked: { name: 'Ranked', min: 2, max: 10, team: 5, form: 12, ranked: true }
 };
 const MAX_ROOM = 10;
+// Voice chat connects players' browsers directly. A few strict networks need a TURN relay for that; set
+// TURN_URL, TURN_USER and TURN_PASS to use one (for example from metered.ca or a self-hosted coturn).
+const ICE = process.env.TURN_URL ? [{ urls: process.env.TURN_URL, username: process.env.TURN_USER || '', credential: process.env.TURN_PASS || '' }] : [];
 
 /* ---------- web page ---------- */
 // airsoftzero.html is written as page content without <html>/<head>; wrap it into a full document here
@@ -62,7 +65,7 @@ const cleanName = s => String(s || '').replace(/[<>&"'`]/g, '').trim().slice(0, 
 wss.on('connection', ws => {
   const c = { id: nextId++, ws, name: 'Operator', rating: 1000, room: null, queue: null, queuedAt: 0, rtt: 150, alive: true, pingAt: 0, msgs: 0 };
   clients.set(c.id, c);
-  send(c, { t: 'welcome', id: c.id, online: clients.size });
+  send(c, { t: 'welcome', id: c.id, online: clients.size, ice: ICE });
   ws.on('pong', () => { c.alive = true; c.rtt = Date.now() - c.pingAt; });
   ws.on('message', raw => {
     if (++c.msgs > 400) return; // flood guard, reset every second
@@ -113,6 +116,7 @@ function handle(c, m) {
       if (!room || room.state !== 'play' || !m.d) return;
       const out = JSON.stringify({ t: 'relay', from: c.id, d: m.d });
       if (m.to === 'host') { if (room.host !== c && room.host.ws.readyState === 1) room.host.ws.send(out); }
+      else if (typeof m.to === 'number') { const p = room.players.find(p => p.id === m.to); if (p && p !== c && p.ws.readyState === 1) p.ws.send(out); }
       else for (const p of room.players) if (p !== c && p.ws.readyState === 1) p.ws.send(out);
       break;
     }

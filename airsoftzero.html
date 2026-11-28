@@ -168,6 +168,12 @@ button{font:inherit;color:inherit}
 .netrow input{flex:1 1 180px;min-width:0;background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:2px;color:var(--fg);font:600 16px var(--cond);letter-spacing:.04em;padding:9px 10px}
 #roomCode{flex:0 0 88px;text-transform:uppercase;letter-spacing:.2em;text-align:center}
 #lockHint{position:absolute;left:50%;top:62%;transform:translateX(-50%);font-size:18px;font-weight:700;background:var(--panel);padding:6px 14px;border-radius:2px;border:1px solid var(--rag)}
+#mic{position:absolute;left:calc(16px + env(safe-area-inset-left,0px));bottom:calc(84px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:3px 9px;color:var(--muted)}
+#mic svg{width:15px;height:15px}
+#mic[data-state="on"]{color:var(--fg)}
+#mic[data-state="talk"]{color:#86d97f;border-color:#86d97f}
+#mic[data-state="muted"],#mic[data-state="blocked"]{color:var(--red);border-color:var(--red)}
+.pip.talk{box-shadow:0 0 0 2px #86d97f;color:#c9f5c4}
 </style>
 
 <canvas id="c"></canvas>
@@ -188,6 +194,7 @@ button{font:inherit;color:inherit}
   <div id="hitmark"></div>
   <div id="vignette"></div>
   <div id="spec" hidden></div>
+  <div id="mic" hidden data-state="off"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" fill="currentColor"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15M5.5 15h5" stroke="currentColor" stroke-width="1.4" fill="none"/></svg><span id="micLbl">Voice off</span></div>
   <div id="lockHint" hidden>Click to take control</div>
   <div id="announce"></div>
 </div>
@@ -254,6 +261,13 @@ button{font:inherit;color:inherit}
             <button type="button" class="gun" id="p-ranked" data-v="ranked" aria-pressed="false"><strong>Ranked</strong><span class="chrono">Up to 5 v 5 · real players · rated</span><span class="desc">Matched with players near your rating. Teams are balanced by rating.</span></button>
           </div>
           <div class="netrow"><button type="button" class="ghost" id="roomCreate">Create private room</button><input id="roomCode" maxlength="4" aria-label="Room code" placeholder="CODE" autocomplete="off" spellcheck="false"><button type="button" class="ghost" id="roomJoin">Join room</button></div>
+          <div class="opt"><h3>Voice chat</h3>
+            <div class="seg" data-key="voice">
+              <button type="button" id="v-on" data-v="on" aria-pressed="true">Open mic</button>
+              <button type="button" id="v-off" data-v="off" aria-pressed="false">Off</button>
+            </div>
+            <p class="muted">Your team hears you all the time over the radio. Enemies within about 15 m hear you directly. Press M in a match to mute.</p>
+          </div>
           <button type="button" class="ghost" id="practice">Practice against AI instead</button>
         </div>
       </div>
@@ -278,7 +292,7 @@ button{font:inherit;color:inherit}
       <div class="keys">
         <span><kbd>WASD</kbd>move</span><span><kbd>Mouse</kbd>aim</span><span><kbd>LMB</kbd>fire</span><span><kbd>RMB</kbd>aim down sights</span>
         <span><kbd>Wheel</kbd>turn the scope power ring</span><span><kbd>T</kbd>flip magnifier or roll to offset dot</span><span><kbd>Shift</kbd>sprint, or hold breath when aiming</span><span><kbd>C</kbd>crouch</span><span><kbd>Q</kbd><kbd>F</kbd>lean</span>
-        <span><kbd>Space</kbd>jump</span><span><kbd>R</kbd>reload</span><span><kbd>1</kbd><kbd>2</kbd><kbd>X</kbd>primary or sidearm</span><span><kbd>B</kbd>fire mode</span><span><kbd>E</kbd>hold to aim</span><span><kbd>Esc</kbd>pause</span>
+        <span><kbd>Space</kbd>jump</span><span><kbd>R</kbd>reload</span><span><kbd>1</kbd><kbd>2</kbd><kbd>X</kbd>primary or sidearm</span><span><kbd>B</kbd>fire mode</span><span><kbd>M</kbd>mute mic (online)</span><span><kbd>E</kbd>hold to aim</span><span><kbd>Esc</kbd>pause</span>
       </div>
       <button type="button" class="go" id="start" disabled>Loading</button>
     </div>
@@ -357,7 +371,7 @@ function vnoise(x, y) {
 const fbm = (x, y) => vnoise(x, y) * .5 + vnoise(x * 2.03, y * 2.03) * .25 + vnoise(x * 4.1, y * 4.1) * .125 + vnoise(x * 8.2, y * 8.2) * .0625;
 
 /* ================= settings ================= */
-const settings = { mode: 'squad', enemies: 4, diff: 'regular', loadout: 'aeg', optic: 'scope', sidearm: 'pistol', map: 'lumber' };
+const settings = { mode: 'squad', enemies: 4, diff: 'regular', loadout: 'aeg', optic: 'scope', sidearm: 'pistol', map: 'lumber', voice: 'on' };
 // saved data lives under airsoftzero-* keys; anything saved before the rename is still read
 const store = {
   get(k) { try { const v = localStorage.getItem('airsoftzero-' + k); return v !== null ? v : localStorage.getItem('hitcall-' + k); } catch (e) { return null; } },
@@ -2706,6 +2720,7 @@ function frame(now) {
   announceTimer -= dt; if (announceTimer <= 0) $('#announce').style.opacity = 0;
   updateViewmodel(dt);
   netTick(dt);
+  voiceUpdate(dt);
   $('#lockHint').hidden = !(playing() && player && player.alive && !locked && !lockFailed && !game.paused);
   drawMap();
   render();
@@ -2762,6 +2777,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyR') startReload();
   if (e.code === 'KeyB' && gun.auto) { pl.auto = !pl.auto; sndClick(2200, .3); updateAmmo(); }
   if (e.code === 'KeyT') swapOptic();
+  if (e.code === 'KeyM') voiceMute();
   if (e.code === 'Digit1') equip(0);
   if (e.code === 'Digit2') equip(1);
   if (e.code === 'KeyX') equip(slot ? 0 : 1);
@@ -2818,7 +2834,7 @@ $('#again').addEventListener('click', () => {
 });
 $('#resume').addEventListener('click', () => { initAudio(); pause(false); requestLock(); });
 function toMenu() {
-  if (netGame) { nsend({ t: 'leaveRoom' }); netGame = false; }
+  if (netGame) { nsend({ t: 'leaveRoom' }); netGame = false; voiceStop(); }
   abandonMM();
   game.state = 'menu'; game.paused = false; motorOn(false);
   $('#pause').hidden = true; $('#end').hidden = true; $('#hud').hidden = true; $('#menu').hidden = false;
@@ -3097,12 +3113,13 @@ function startNetGame(d) {
   game.paused = false; $('#sb').textContent = 0; $('#sr').textContent = 0;
   setupMatch();
   wind.bx = d.wind[0]; wind.bz = d.wind[1];
+  voiceBegin();
   locked = !!document.pointerLockElement; lockFailed = false;
 }
 function netUnitFor(pid) { return units.find(u => u.pid === pid); }
 function onNet(m) {
   switch (m.t) {
-    case 'welcome': net.id = m.id; netStatus(`Connected · ${m.online} player${m.online === 1 ? '' : 's'} online`); break;
+    case 'welcome': net.id = m.id; if (Array.isArray(m.ice)) vc.ice = vc.ice.slice(0, 2).concat(m.ice); netStatus(`Connected · ${m.online} player${m.online === 1 ? '' : 's'} online`); break;
     case 'queue':
       if (mm && mm.online && mm.phase === 'search') $('#mmStatus').textContent = `${m.searching} searching for ${mm.playlist.name} · ${m.online} online` + (m.startsIn != null ? ` · match starts in ${m.startsIn}s unless more players join` : m.searching < 2 ? ' · waiting for at least one more player' : '');
       break;
@@ -3114,6 +3131,7 @@ function onNet(m) {
       if (!netGame) { if (net.match) net.match.players = net.match.players.filter(p => p.id !== m.id); break; }
       const u = netUnitFor(m.id); if (!u) break;
       // AI takes over a player who disconnects
+      voiceDrop(m.id);
       u.remote = false; u.pid = -1; u.puppet = !net.host; u.name = `${u.name} (AI)`; if (u.pip) u.pip.textContent = u.name;
       feed(`${esc(m.name)} left. AI took their slot.`);
       break;
@@ -3124,6 +3142,7 @@ function onNet(m) {
 function onRelay(from, d) {
   if (!d || typeof d.t !== 'string') return;
   if (d.t === 'start') { if (!netGame && mm && mm.online) startNetGame(d); return; }
+  if (d.t === 'rtc') { voiceSignal(from, d); return; }
   if (!netGame) return;
   const now = performance.now();
   switch (d.t) {
@@ -3182,6 +3201,7 @@ function netHit(victim, shooter, dist) {
   if (netGame && net.host) relay({ t: 'hit', v: units.indexOf(victim), s: units.indexOf(shooter), d: r2(dist) });
 }
 function finishNet(won) {
+  voiceStop();
   if (!mm || !mm.live) return;
   mm.live = false;
   const enemies = mm.roster.filter(r => r.team !== myTeam), opp = enemies.reduce((s, r) => s + r.rating, 0) / Math.max(1, enemies.length);
@@ -3202,6 +3222,7 @@ function finishNet(won) {
   netGame = false; restoreSettings();
 }
 function netAbort(msg) {
+  voiceStop();
   if (mm) mm.live = false;
   const wasGame = netGame;
   netGame = false; clearInterval(mmTimer); clearTimeout(net.lobbyTimer);
@@ -3219,6 +3240,132 @@ $('#roomJoin').addEventListener('click', () => {
   netConnect(() => { nsend({ t: 'hello', name: profile.name, rating: profile.rating }); nsend({ t: 'join', code }); });
 });
 $('#practice').addEventListener('click', () => findMatch());
+
+/* ================= voice chat ================= */
+// Open-mic voice for online matches. Audio travels peer to peer over WebRTC; the game server only passes the
+// connection setup messages. Teammates hear you all the time over the radio; enemies hear your voice only up close.
+const VOICE_RANGE = 15;
+const vc = { stream: null, peers: new Map(), muted: false, ready: false, queue: [], ice: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }], an: null, buf: null, lvl: 0, state: 'off' };
+function voiceUI() {
+  const el = $('#mic'); if (!el) return;
+  el.hidden = !netGame || settings.voice !== 'on';
+  el.dataset.state = vc.state === 'live' ? (vc.muted ? 'muted' : vc.lvl > .02 ? 'talk' : 'on') : vc.state;
+  $('#micLbl').textContent = vc.state === 'live' ? (vc.muted ? 'Muted · M' : 'Open mic · M to mute') : vc.state === 'blocked' ? 'Mic blocked · listening only' : vc.state === 'starting' ? 'Starting mic…' : 'Voice off';
+}
+function voiceBegin() {
+  voiceStop();
+  if (settings.voice !== 'on') { vc.ready = true; return; }
+  vc.ready = false; vc.queue = []; vc.state = 'starting'; voiceUI();
+  const done = () => {
+    if (!netGame) { voiceStop(); return; }
+    vc.ready = true;
+    // the player with the lower id starts each connection, so two players never call each other at once
+    for (const r of mm.roster) if (r.kind === 'h' && r.pid !== net.id && net.id < r.pid) voicePeer(r.pid, true);
+    const q = vc.queue; vc.queue = [];
+    (async () => { for (const [from, d] of q) await voiceSignal(from, d); })();
+    voiceUI();
+  };
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RTCPeerConnection) { vc.state = 'blocked'; feed('Voice chat needs the game opened over https or localhost.'); done(); return; }
+  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+    .then(stream => {
+      if (!netGame) { stream.getTracks().forEach(t => t.stop()); return; }
+      vc.stream = stream; vc.state = 'live';
+      stream.getAudioTracks().forEach(t => { t.enabled = !vc.muted; });
+      initAudio();
+      if (AC) { const src = AC.createMediaStreamSource(stream); vc.an = AC.createAnalyser(); vc.an.fftSize = 512; vc.buf = new Float32Array(512); src.connect(vc.an); vc.src = src; }
+      done();
+    })
+    .catch(() => { vc.state = 'blocked'; feed('Microphone blocked. You can still hear others. Allow the mic in your browser to talk.'); done(); });
+}
+function voicePeer(pid, initiator) {
+  if (vc.peers.has(pid)) return vc.peers.get(pid);
+  const pc = new RTCPeerConnection({ iceServers: vc.ice });
+  const p = { pid, pc, iceQ: [], lvl: 0 };
+  vc.peers.set(pid, p);
+  if (vc.stream) for (const t of vc.stream.getAudioTracks()) pc.addTrack(t, vc.stream);
+  else pc.addTransceiver('audio', { direction: 'recvonly' });
+  pc.onicecandidate = e => { if (e.candidate) relay({ t: 'rtc', k: 'ice', c: e.candidate.toJSON() }, pid); };
+  pc.ontrack = e => voiceAttach(p, e.streams[0] || new MediaStream([e.track]));
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed') { const u = netUnitFor(pid); feed(`Voice couldn't connect to ${esc(u ? u.name : 'a player')}. Their network may block it.`); }
+  };
+  if (initiator) pc.createOffer().then(o => pc.setLocalDescription(o)).then(() => relay({ t: 'rtc', k: 'offer', sdp: pc.localDescription.toJSON() }, pid)).catch(() => {});
+  return p;
+}
+async function voiceFlush(p) { const q = p.iceQ; p.iceQ = []; for (const c of q) { try { await p.pc.addIceCandidate(c); } catch (e) {} } }
+async function voiceSignal(from, d) {
+  if (settings.voice !== 'on' || !netGame) return;
+  if (!vc.ready) { vc.queue.push([from, d]); return; }
+  let p = vc.peers.get(from);
+  try {
+    if (d.k === 'offer') {
+      p = p || voicePeer(from, false);
+      await p.pc.setRemoteDescription(d.sdp);
+      await p.pc.setLocalDescription(await p.pc.createAnswer());
+      relay({ t: 'rtc', k: 'answer', sdp: p.pc.localDescription.toJSON() }, from);
+      await voiceFlush(p);
+    } else if (d.k === 'answer' && p) { await p.pc.setRemoteDescription(d.sdp); await voiceFlush(p); }
+    else if (d.k === 'ice') {
+      if (!p) { p = voicePeer(from, false); }
+      if (p.pc.remoteDescription) await p.pc.addIceCandidate(d.c); else p.iceQ.push(d.c);
+    }
+  } catch (e) {}
+}
+// two listening paths per player: a band-limited "radio" for teammates and a plain, directional voice for anyone close
+function voiceAttach(p, stream) {
+  // Chrome only feeds remote WebRTC audio into Web Audio if the stream is also playing in a (muted) media element
+  p.el = new Audio(); p.el.muted = true; p.el.srcObject = stream; p.el.play().catch(() => {});
+  initAudio(); if (!AC) { p.el.muted = false; return; }
+  const src = AC.createMediaStreamSource(stream);
+  const hp = AC.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 320;
+  const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
+  p.radioG = AC.createGain(); p.radioG.gain.value = 0; p.nearG = AC.createGain(); p.nearG.gain.value = 0;
+  p.pan = AC.createStereoPanner ? AC.createStereoPanner() : null;
+  p.an = AC.createAnalyser(); p.an.fftSize = 512; p.buf = new Float32Array(512);
+  src.connect(p.an);
+  src.connect(hp); hp.connect(lp); lp.connect(p.radioG); p.radioG.connect(master);
+  src.connect(p.nearG); if (p.pan) { p.nearG.connect(p.pan); p.pan.connect(master); } else p.nearG.connect(master);
+  p.src = src;
+}
+const rms = (an, buf) => { an.getFloatTimeDomainData(buf); let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i]; return Math.sqrt(s / buf.length); };
+function voiceUpdate(dt) {
+  if (!netGame) return;
+  if (vc.an && !vc.muted) vc.lvl = smooth(vc.lvl, rms(vc.an, vc.buf), 12, dt); else vc.lvl = 0;
+  const t = AC ? AC.currentTime : 0;
+  for (const p of vc.peers.values()) {
+    const u = netUnitFor(p.pid);
+    if (!u || !p.radioG) continue;
+    const mate = u.team === myTeam, d = Math.hypot(u.x - camera.position.x, u.z - camera.position.z);
+    const near = mate ? 0 : clamp(1 - d / VOICE_RANGE, 0, 1);
+    p.radioG.gain.setTargetAtTime(mate ? 1.6 : 0, t, .05);
+    p.nearG.gain.setTargetAtTime(near * 1.6, t, .05);
+    if (p.pan) p.pan.pan.setTargetAtTime(spatial(u.x, u.z).pan, t, .05);
+    p.lvl = smooth(p.lvl, rms(p.an, p.buf), 12, dt);
+    if (u.pip) u.pip.classList.toggle('talk', p.lvl > .015 && (mate || near > 0));
+  }
+  if (player && player.pip) player.pip.classList.toggle('talk', vc.lvl > .02);
+  voiceUI();
+}
+function voiceMute() {
+  if (!netGame) return;
+  vc.muted = !vc.muted;
+  if (vc.stream) vc.stream.getAudioTracks().forEach(t => { t.enabled = !vc.muted; });
+  sndClick(vc.muted ? 900 : 1500, .25); voiceUI();
+}
+function voiceDrop(pid) {
+  const p = vc.peers.get(pid); if (!p) return;
+  try { p.pc.close(); } catch (e) {}
+  if (p.el) { p.el.srcObject = null; } if (p.src) try { p.src.disconnect(); } catch (e) {}
+  vc.peers.delete(pid);
+}
+function voiceStop() {
+  for (const pid of [...vc.peers.keys()]) voiceDrop(pid);
+  if (vc.stream) vc.stream.getTracks().forEach(t => t.stop());
+  if (vc.src) try { vc.src.disconnect(); } catch (e) {}
+  vc.stream = null; vc.an = null; vc.src = null; vc.lvl = 0; vc.state = 'off'; vc.queue = [];
+  for (const u of units) if (u.pip) u.pip.classList.remove('talk');
+  voiceUI();
+}
 
 /* ================= boot ================= */
 const fontsReady = document.fonts && document.fonts.load ? Promise.race([document.fonts.load('64px "Saira Stencil One"'), new Promise(r => setTimeout(r, 1500))]).catch(() => {}) : Promise.resolve();
