@@ -54,6 +54,7 @@ button{font:inherit;color:inherit}
 #mags i{width:7px;height:16px;border:1px solid var(--fg);border-radius:1px;position:relative;overflow:hidden}
 #mags i b{position:absolute;left:0;right:0;bottom:0;background:var(--fg)}
 #modeLbl{font-size:14px;font-weight:700;color:var(--fg)}
+#grenLbl{font-size:12px;opacity:.75;letter-spacing:.04em;margin-top:2px}
 #ammoHint{font-size:15px;color:var(--rag);font-weight:700;min-height:18px}
 #bars{position:absolute;left:50%;bottom:calc(22px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:grid;gap:4px;justify-items:center;width:160px;opacity:0;transition:opacity .3s}
 .bar{width:100%;height:4px;background:rgba(239,236,217,.15);border-radius:2px;overflow:hidden}
@@ -195,7 +196,7 @@ button{font:inherit;color:inherit}
   <div id="wind"><svg id="windArrow" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 L13 9 H9.5 V15 H6.5 V9 H3 Z" fill="currentColor"/></svg><span id="windLbl">Wind</span></div>
   <div id="feed"></div>
   <div id="roster"><div class="row" id="rosB"></div><div class="row" id="rosR"></div></div>
-  <div id="ammo"><div id="gunName"></div><div id="modeLbl"></div><b id="mag">0</b><div id="mags"></div><div id="ammoHint"></div></div>
+  <div id="ammo"><div id="gunName"></div><div id="modeLbl"></div><b id="mag">0</b><div id="mags"></div><div id="ammoHint"></div><div id="grenLbl"></div></div>
   <div id="bars"><div id="barsLbl"></div><div class="bar" id="stamBar"><b></b></div><div class="bar" id="breathBar"><b></b></div></div>
   <div id="cross"></div>
   <div id="zoomLbl" hidden></div>
@@ -320,7 +321,7 @@ button{font:inherit;color:inherit}
       <div class="keys">
         <span><kbd>WASD</kbd>move</span><span><kbd>Mouse</kbd>aim</span><span><kbd>LMB</kbd>fire</span><span><kbd>RMB</kbd>aim down sights</span>
         <span><kbd>Wheel</kbd>turn the scope power ring</span><span><kbd>T</kbd>flip magnifier or roll to offset dot</span><span><kbd>Shift</kbd>sprint, or hold breath when aiming</span><span><kbd>C</kbd>crouch</span><span><kbd>Q</kbd><kbd>F</kbd>lean</span>
-        <span><kbd>Space</kbd>jump · vault low cover while moving · jump onto things from a standstill</span><span><kbd>R</kbd>reload</span><span><kbd>1</kbd><kbd>2</kbd><kbd>X</kbd>primary or sidearm</span><span><kbd>B</kbd>fire mode</span><span><kbd>C</kbd>crouch · prone with the bolt rifle (C or Space to get up)</span><span><kbd>[</kbd><kbd>]</kbd>hop-up</span><span><kbd>M</kbd>mute mic (online)</span><span><kbd>E</kbd>hold to aim</span><span><kbd>Esc</kbd>pause</span>
+        <span><kbd>Space</kbd>jump · vault low cover while moving · jump onto things from a standstill</span><span><kbd>R</kbd>reload</span><span><kbd>1</kbd><kbd>2</kbd><kbd>X</kbd>primary or sidearm</span><span><kbd>B</kbd>fire mode</span><span><kbd>G</kbd>BB grenade</span><span><kbd>H</kbd>smoke</span><span><kbd>C</kbd>crouch · prone with the bolt rifle (C or Space to get up)</span><span><kbd>[</kbd><kbd>]</kbd>hop-up</span><span><kbd>M</kbd>mute mic (online)</span><span><kbd>E</kbd>hold to aim</span><span><kbd>Esc</kbd>pause</span>
       </div>
       <button type="button" class="go" id="start" disabled>Loading</button>
     </div>
@@ -1346,9 +1347,9 @@ function buildWorld(th, key) {
         }
         if (b.outpost) for (let k = 0; k < 8; k++) {
           const a = (k % 4) / 4 * TAU + Math.PI / 4 + rand(-.12, .12), rr = rand(1.55, 1.8), hi = k >= 4;
-          const m = add(new THREE.Mesh(bushGeos[k % 2], clumpMat)); m.scale.set(rand(.45, .6), rand(.35, .5), rand(.45, .6));
-          m.position.set(b.x + Math.cos(a) * rr, OUT_F + (hi ? rand(1.9, 2.4) : rand(.5, 1.3)), b.z + Math.sin(a) * rr);
-          const f = add(new THREE.Mesh(cardGeos[3], cardMat), false); f.position.copy(m.position); f.position.y += .3; f.scale.setScalar(.55); f.rotation.y = rand(0, TAU);
+          const px = b.x + Math.cos(a) * rr, py = OUT_F + (hi ? rand(1.9, 2.4) : rand(.5, 1.3)), pz = b.z + Math.sin(a) * rr;
+          for (let j = 0; j < 2; j++) { const f = add(new THREE.Mesh(cardGeos[2 + j], cardMat), false); f.position.set(px, py + j * .35, pz); f.scale.set(.55, .7, .55); f.rotation.y = rand(0, TAU); }
+          const core = add(new THREE.Mesh(bushGeos[k % 2], clumpMat)); core.position.set(px, py + .1, pz); core.scale.set(.25, .22, .25);
         }
         break;
       }
@@ -2082,7 +2083,7 @@ const ring = (cx, cy, cz, rx, rz, y0, y1, len0, len1, avoidFront) => () => {
   let a; do { a = Math.random() * TAU; } while (avoidFront && Math.abs(angWrap(a - Math.PI / 2)) < .75);
   return [cx + Math.cos(a) * rx, cy + rand(y0, y1), cz + Math.sin(a) * rz, rand(len0, len1)];
 };
-function makeSoldier(team, kitKey) {
+function makeSoldier(team, kitKey, self) {
   const T = TEAM[team], skin = SKINS[randi(0, SKINS.length - 1)], beard = BEARDS[randi(0, BEARDS.length - 1)];
   const ghillie = kitKey === 'sniper', veil = kitKey === 'dmr', gunner = kitKey === 'lmg', breacher = kitKey === 'cqb';
   // everyone wears eye protection: a full airsoft mask, sealed goggles with a mesh lower, or shooting glasses
@@ -2141,7 +2142,7 @@ function makeSoldier(team, kitKey) {
     M(Cy(.2, .2, .17, 22, true), PC, spine, [0, .22, .004], 0, [1.12, 1, .74]);
     for (const s of [-1, 1]) { M(Bx(.07, .028, .31), PC, spine, [s * .11, .48, 0]); M(Bx(.06, .05, .05), PC, spine, [s * .11, .46, .15]); }
     M(Bx(.26, .3, .07), PC, spine, [0, .33, -.21]);
-    for (const s of [-1, 1]) M(Cy(.004, .004, .3, 4), MAT.polymer, spine, [s * .09, .58, -.21], [0, 0, s * -.15]);
+    if (!self) for (const s of [-1, 1]) M(Cy(.004, .004, .3, 4), MAT.polymer, spine, [s * .09, .58, -.21], [0, 0, s * -.15]);
   } else {
     // light chest rig with shoulder straps
     for (const s of [-1, 1]) M(Bx(.05, .02, .3), PC, spine, [s * .1, .44, 0], [s * .15, 0, 0]);
@@ -2155,8 +2156,7 @@ function makeSoldier(team, kitKey) {
     M(Bx(.035, .075, .03), MAT.polymer, spine, [.12, .43, .19]);
     M(Bx(.065, .14, .065), PC, spine, [-.215, .28, .02]);
     M(Bx(.05, .05, .045), MAT.polymer, spine, [-.215, .37, .02]);
-    M(Cy(.004, .004, .28, 4), MAT.polymer, spine, [-.215, .52, .02], [0, 0, .12]);
-    M(Cy(.004, .004, .25, 4), MAT.polymer, spine, [-.12, .42, .14], [.5, 0, .8]);
+    if (!self) { M(Cy(.004, .004, .28, 4), MAT.polymer, spine, [-.215, .52, .02], [0, 0, .12]); M(Cy(.004, .004, .25, 4), MAT.polymer, spine, [-.12, .42, .14], [.5, 0, .8]); }
   }
   for (const s of [-1, 1]) M(Sp(.074, 14, 10), T.camo, spine, [s * .198, .455, 0], 0, [1.05, 1.12, 1]);
   if (ghillie) {
@@ -2232,10 +2232,21 @@ function makeSoldier(team, kitKey) {
 let units = [], player = null;
 const height = u => lerp(1.78 - .53 * u.crouch, .45, u.proneK || 0);
 const eyeY = u => lerp(1.64 - .54 * u.crouch, .4, u.proneK || 0);
+// your own body in first person: legs, boots, torso and kit stay; the head and neck are hidden so they do not block the
+// camera, and the arms and gun are the first-person ones
+function selfRig(r) {
+  r.head.visible = false; if (r.head.parent) r.head.parent.visible = false;
+  // the pelvis and belt sit right under your eyes and would hide your legs; the legs, torso and kit stay
+  for (const c of r.hips.children) if (c.isMesh) c.visible = false;
+  for (const k of ['upL', 'foL', 'upR', 'foR', 'elL', 'elR', 'handL', 'handR', 'rag']) if (r[k]) r[k].visible = false;
+  for (const gm of r.guns) gm.g.visible = false;
+  if (r.marker) r.marker.visible = false;
+  r.self = true; return r;
+}
 const kitFor = l => BOT_KITS[l] && l !== 'pistol' ? l : l === 'shotgun' ? 'cqb' : 'aeg';
 function makeUnit(team, name, isPlayer, kitKey) {
   kitKey = kitKey || 'aeg';
-  const u = { team, name, isPlayer, idx: units.length, kitKey, kit: BOT_KITS[kitKey], ghillie: !isPlayer && kitKey === 'sniper', x: 0, y: 0, z: 0, vx: 0, vz: 0, ang: 0, crouch: 0, alive: true, leanX: 0, leanZ: 0, rig: isPlayer ? null : makeSoldier(team, kitKey) };
+  const u = { team, name, isPlayer, idx: units.length, kitKey, kit: BOT_KITS[kitKey], ghillie: !isPlayer && kitKey === 'sniper', x: 0, y: 0, z: 0, vx: 0, vz: 0, ang: 0, crouch: 0, alive: true, leanX: 0, leanZ: 0, rig: isPlayer ? selfRig(makeSoldier(team, kitKey, true)) : makeSoldier(team, kitKey) };
   units.push(u); return u;
 }
 function resetUnit(u, x, z, ang) {
@@ -2470,7 +2481,8 @@ function pathAt(keys, p, out) {
 // which grip a timed key belongs to, so the hand turns to match ('L' support grip, 'M' magazine/shell, null = free)
 function gripAt(keys, p) { let k = keys[0]; for (const q of keys) if (q[0] <= p) k = q; return k[2]; }
 const _wl = new V3(), _wb = new V3(), _wu = new V3(), _tv = new V3(), _gp = new V3(), _gqw = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _fq2 = new THREE.Quaternion();
-const _inspect = new V3(-.06, -.1, -.33), _vsL = new V3(), _pocket = new V3(-.13, -.44, -.12), _pouch = new V3(-.05, -.5, -.16), _dump = new V3(-.24, -.62, .02);
+const _windup = new V3(-.2, -.09, -.27), _release = new V3(-.05, -.02, -.52), _inspect = new V3(-.06, -.1, -.33), _vsL = new V3(), _pocket = new V3(-.13, -.44, -.12), _pouch = new V3(-.05, -.5, -.16), _dump = new V3(-.24, -.62, .02);
+const VM_GREN = {};
 function updateVMArms() {
   const m = vm.model, a = vm.arms;
   const rp = pl.reloading > 0 ? 1 - pl.reloading / pl.reloadT : -1, empty = pl.reloadEmpty, plan = rp >= 0 ? pl.rPlan : null;
@@ -2537,6 +2549,11 @@ function updateVMArms() {
     const keys = plan.keys.map(k => [k[0], point(k[1]), k[2]]);
     pathAt(keys, rp, _gl);
     const gk = gripAt(keys, rp); lFrame = frameOf(gk); lOnGrip = gk === 'L';
+  } else if (pl.throwT > 0) {
+    // throw: reach to the pouch, bring it up beside the head, sling it forward, back to the gun
+    const tp = 1 - pl.throwT / .8;
+    pathAt([[0, fLp.clone()], [.18, _pouch], [.38, _windup], [.55, _release], [.62, _release], [1, fLp.clone()]], tp, _gl);
+    lFrame = tp > .85 ? m.fL : null; lOnGrip = tp > .85;
   } else {
     _gl.copy(fLp);
     const ck = pl.crawlK || 0, bk = pl.bipodK || 0;
@@ -2582,6 +2599,13 @@ function updateVMArms() {
   _hq.copy(a.foL.quaternion);
   if (lFrame) { frameQuat(lFrame, _gqw, _fq2); _hq.slerp(_fq2, .85); }
   a.hL.quaternion.slerp(_hq, vm.handInit ? .35 : 1); vm.handInit = true;
+  // the grenade sits in the throwing hand until it is let go
+  for (const k of ['bb', 'smoke']) {
+    if (!VM_GREN[k]) { VM_GREN[k] = grenadeMesh(k); VM_GREN[k].scale.setScalar(.9); wScene.add(VM_GREN[k]); }
+    const show = pl.throwT > 0 && pl.throwKind === k && !pl.thrown && 1 - pl.throwT / .8 > .14;
+    VM_GREN[k].visible = show;
+    if (show) { VM_GREN[k].position.copy(a.hL.position).add(_tv.set(0, HAND_CY, .035).applyQuaternion(a.hL.quaternion)); VM_GREN[k].quaternion.copy(a.hL.quaternion); }
+  }
   setGrip(a.hR, boltHand > .3 ? .009 : m.fR.r);
   setGrip(a.hL, lFrame ? lFrame.r : .02);
 }
@@ -2644,7 +2668,7 @@ function startRound() {
   if (netGame && net.host && game.round > 1) relay({ t: 'round', st: 'start', round: game.round });
   const k = [0, 0];
   for (const u of units) { const p = spawnSpot(u.team, k[u.team]++); resetUnit(u, p.x, p.z, u.team ? Math.PI : 0); }
-  formTeams();
+  formTeams(); resetGrenades();
   for (const b of bbs) b.on = false;
   for (const s of slots) { s.ammo = s.spec.mag; s.mags = []; for (let i = 0; i < s.spec.mags - 1; i++) s.mags.push(s.spec.mag); s.zoom = s.spec.zoom0; s.auto = s.spec.auto; }
   loadSlot(0);
@@ -2698,6 +2722,7 @@ function updateAmmo() {
   $('#mag').textContent = pl.ammo;
   const m = $('#mags'); m.innerHTML = '';
   for (const c of pl.mags) { const i = document.createElement('i'), b = document.createElement('b'); b.style.height = (c / gun.mag * 100) + '%'; i.append(b); m.append(i); }
+  if (pl.gren) $('#grenLbl').textContent = `G BB grenade ×${pl.gren.bb} · H smoke ×${pl.gren.smoke}`;
   $('#ammoHint').textContent = pl.reloading > 0 ? (pl.rPlan ? pl.rPlan.name : 'Reloading') : pl.ammo === 0 ? (pl.mags.some(c => c > 0) ? 'Empty. Press R' : 'Out of BBs') : pl.ammo < gun.mag * .15 ? 'Low' : '';
 }
 let hitmarkT = 0;
@@ -3069,6 +3094,215 @@ function updateBBs(dt) {
   bbMesh.count = n; bbMesh.instanceMatrix.needsUpdate = true; if (bbMesh.instanceColor) bbMesh.instanceColor.needsUpdate = true;
 }
 
+/* ================= grenades ================= */
+// Airsoft tactical grenades. The BB grenade is a gas shell that pops after its fuse and throws a ring of BBs; the
+// smoke grenade pours out a cloud that drifts with the wind and blocks sight for half a minute. Both are thrown as
+// small rigid bodies: drag, bounce with energy loss and friction, spin from glancing hits, then roll to a stop.
+const GREN = { list: [], smokes: [], parts: [] };
+const GR_KIND = {
+  bb: { name: 'BB grenade', fuse: 3.4, r: .034, len: .12, e: .32 },
+  smoke: { name: 'Smoke', fuse: 1.4, r: .03, len: .13, e: .28 }
+};
+const GR_BB = { v0: 58, k: 0, hopR: 0, key: 'gren' };
+GR_BB.k = dragK(.0002);
+const GR_MATS = {
+  bb: [new THREE.MeshStandardMaterial({ color: 0x3e4630, roughness: .6, metalness: .3 }), new THREE.MeshStandardMaterial({ color: 0x9a9a92, roughness: .35, metalness: .8 })],
+  smoke: [new THREE.MeshStandardMaterial({ color: 0x6c6e70, roughness: .55, metalness: .3 }), new THREE.MeshStandardMaterial({ color: 0xe6e2d6, roughness: .7 })]
+};
+function grenadeMesh(kind) {
+  const K = GR_KIND[kind], m = GR_MATS[kind], g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(K.r, K.r, K.len, 14), m[0]); body.castShadow = true; g.add(body);
+  const cap = new THREE.Mesh(new THREE.CylinderGeometry(K.r * .7, K.r * .8, .022, 12), m[1]); cap.position.y = K.len / 2 + .011; g.add(cap);
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(K.r * 1.02, K.r * 1.02, .018, 14), m[1]); band.position.y = kind === 'smoke' ? .02 : -.03; g.add(band);
+  const lever = new THREE.Mesh(new THREE.BoxGeometry(.008, .08, .016), m[1]); lever.position.set(K.r + .004, .02, 0); g.add(lever);
+  return g;
+}
+const _gv = new V3(), _gw = new V3(), _gq2 = new THREE.Quaternion();
+function throwGrenade(owner, kind, p, v, remote) {
+  const mesh = grenadeMesh(kind); scene.add(mesh);
+  const g = { kind, owner, team: owner.team, x: p[0], y: p[1], z: p[2], vx: v[0], vy: v[1], vz: v[2], w: new V3(rand(-12, 12), rand(-4, 4), rand(-12, 12)), q: new THREE.Quaternion(), t: 0, mesh, rolling: false, bounces: 0 };
+  GREN.list.push(g);
+  if (netGame && !remote) relay({ t: 'gr', k: kind, o: units.indexOf(owner), p: p.map(r3), v: v.map(r3) });
+  sndClick(2300, .3); setTimeout(() => sndClick(1500, .25), 90);   // spoon flies off
+  return g;
+}
+function updateGrenades(dt) {
+  const SUB = 6, h = dt / SUB;
+  for (let i = GREN.list.length - 1; i >= 0; i--) {
+    const g = GREN.list[i], K = GR_KIND[g.kind];
+    g.t += dt;
+    for (let s = 0; s < SUB; s++) {
+      // gravity and air drag on a small heavy canister
+      const sp = Math.hypot(g.vx, g.vy, g.vz), kd = .012 * sp;
+      g.vx += (-kd * g.vx + wind.x * .004) * h; g.vy += (-GRAV - kd * g.vy) * h; g.vz += (-kd * g.vz + wind.z * .004) * h;
+      const nx = g.x + g.vx * h, ny = g.y + g.vy * h, nz = g.z + g.vz * h;
+      let tHit = 2, axis = -1, sign = 0, kind = 'ground';
+      for (const bx of boxesNear(g.x, g.z, nx, nz)) {
+        if (bx.soft) continue;
+        const t = segBox(g.x, g.y, g.z, nx, ny, nz, bx);
+        if (t >= 0 && t < tHit) { tHit = t; axis = SEG_AXIS; sign = SEG_SIGN; kind = bx.kind; }
+      }
+      const floor = K.r;
+      if (ny < floor) { const t = (g.y - floor) / (g.y - ny || 1e-6); if (t < tHit) { tHit = Math.max(0, t); axis = 1; sign = 1; kind = 'ground'; } }
+      if (tHit <= 1 && axis >= 0) {
+        g.x += (nx - g.x) * tHit; g.y += (ny - g.y) * tHit; g.z += (nz - g.z) * tHit;
+        const v = [g.vx, g.vy, g.vz], vn = v[axis];
+        const e = (kind === 'ground' ? K.e : kind === 'sandbag' || kind === 'hesco' ? .12 : K.e + .1) * (Math.abs(vn) < 1.2 ? .3 : 1);
+        v[axis] = -vn * e;
+        // friction on the tangential motion, and the spin that the scrape puts on it
+        const fr = kind === 'ground' ? .7 : .8;
+        for (let k = 0; k < 3; k++) if (k !== axis) v[k] *= fr;
+        _gv.set(axis === 0 ? sign : 0, axis === 1 ? sign : 0, axis === 2 ? sign : 0);
+        _gw.set(v[0], v[1], v[2]).cross(_gv).multiplyScalar(-1 / K.r * .6); g.w.lerp(_gw, .6);
+        g.vx = v[0]; g.vy = v[1]; g.vz = v[2];
+        g.x += _gv.x * .002; g.y += _gv.y * .002; g.z += _gv.z * .002;
+        if (Math.abs(vn) > 1.2) { g.bounces++; grenadeClink(g, kind, Math.abs(vn)); }
+        if (axis === 1 && sign > 0 && Math.abs(g.vy) < .6) { g.vy = 0; g.y = Math.max(g.y, kind === 'ground' ? floor : g.y); g.rolling = true; }
+      } else { g.x = nx; g.y = ny; g.z = nz; }
+      // rolling on its side: rolling resistance, and it lies down along its long axis
+      if (g.rolling) {
+        const hs = Math.hypot(g.vx, g.vz), dec = Math.min(hs, 2.4 * h);
+        if (hs > 1e-4) { g.vx -= g.vx / hs * dec; g.vz -= g.vz / hs * dec; }
+        g.w.set(g.vz, 0, -g.vx).multiplyScalar(1 / K.r);
+        if (g.y > floorAt(g.x, g.z, g.y) + K.r + .03) g.rolling = false;
+      }
+    }
+    // keep it out of anything it ended up inside and tumble it by its spin
+    const wl = g.w.length();
+    if (wl > 1e-3) { _gq2.setFromAxisAngle(_gw.copy(g.w).multiplyScalar(1 / wl), wl * dt); g.q.premultiply(_gq2); }
+    if (g.rolling) { _gv.set(0, 1, 0).applyQuaternion(g.q); if (Math.abs(_gv.y) > .05) { _gq2.setFromUnitVectors(_gv, _gw.set(_gv.x, 0, _gv.z).normalize()); g.q.premultiply(_gq2.slerp(new THREE.Quaternion(), 1 - Math.min(1, dt * 8))); } }
+    g.mesh.position.set(g.x, g.y, g.z); g.mesh.quaternion.copy(g.q);
+    if (g.t >= K.fuse) { detonate(g); scene.remove(g.mesh); GREN.list.splice(i, 1); }
+  }
+  updateSmoke(dt);
+}
+function grenadeClink(g, kind, v) {
+  if (!AC) return; const s = spatial(g.x, g.z); if (s.vol < .05) return;
+  const t = AC.currentTime, o = outNode(s.vol * Math.min(1, v / 6) * .7, s.pan, s.d);
+  if (kind === 'ground' || kind === 'sandbag' || kind === 'hesco') nz(o, t, 700, 1.4, .001, .06, 'bandpass', .5);
+  else { nz(o, t, 2400 * rand(.9, 1.1), 9, .001, .09, 'bandpass', .45); nz(o, t, 4100, 12, .001, .05, 'bandpass', .25); }
+}
+function detonate(g) {
+  const s = spatial(g.x, g.z);
+  if (g.kind === 'bb') {
+    // the shell splits and the gas throws a spray of BBs outward, mostly flat and upward
+    const n = 110, oy = g.y + .04;
+    for (let k = 0; k < n; k++) {
+      let dy = rand(-.15, .55); const a = Math.random() * TAU, rr = Math.sqrt(1 - dy * dy);
+      spawnBB(g.owner, GR_BB, g.x, oy, g.z, Math.cos(a) * rr, dy, Math.sin(a) * rr, false);
+    }
+    for (let k = 0; k < 4; k++) puff(g.x + rand(-.2, .2), g.y + .1 + k * .08, g.z + rand(-.2, .2), 0xf4f4f2, .25 + k * .05, .9);
+    if (AC && s.vol > .03) { const t = AC.currentTime + s.d / 343, o = outNode(Math.min(1.4, s.vol * 2.2), s.pan, s.d); nz(o, t, 180, .7, .001, .25, 'lowpass', 1); nz(o, t, 1400, .8, .001, .12, 'bandpass', .8); nz(o, t + .01, 5200, 1, .001, .05, 'bandpass', .5); }
+    if (player && player.alive) { const d = Math.hypot(player.x - g.x, player.z - g.z); pl.shake = Math.max(pl.shake || 0, clamp(1 - d / 14, 0, 1)); }
+    hearShot({ x: g.x, z: g.z, team: g.team, alive: true, isPlayer: false, idx: -1 });
+  } else {
+    GREN.smokes.push({ x: g.x, y: g.y, z: g.z, t: 0, life: 32, r: 0, emit: 0 });
+    if (AC && s.vol > .03) { const t = AC.currentTime, o = outNode(s.vol * .6, s.pan, s.d); nz(o, t, 900, .5, .05, 1.8, 'bandpass', .5); }
+  }
+}
+// ---- smoke ----
+const SMOKE_N = 160;
+const smokeSprites = [];
+for (let i = 0; i < SMOKE_N; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, transparent: true, depthWrite: false, color: 0xd9dbd6, opacity: 0 })); m.visible = false; scene.add(m); smokeSprites.push({ m, t: 0, life: 1, vx: 0, vy: 0, vz: 0, s: 1 }); }
+let smokeI = 0;
+function updateSmoke(dt) {
+  for (let i = GREN.smokes.length - 1; i >= 0; i--) {
+    const c = GREN.smokes[i]; c.t += dt;
+    // the cloud grows while the canister pours, then thins; the whole thing drifts downwind
+    const pour = c.t < 22;
+    c.r = Math.min(4.6, c.r + dt * (pour ? .55 : .1)); c.x += wind.x * .35 * dt; c.z += wind.z * .35 * dt;
+    c.dens = clamp(c.t / 2.5, 0, 1) * clamp((c.life - c.t) / 7, 0, 1);
+    if (pour) { c.emit -= dt; while (c.emit <= 0) { c.emit += .09; const p = smokeSprites[smokeI++ % SMOKE_N]; Object.assign(p, { t: 0, life: rand(7, 11), vx: rand(-.5, .5) + wind.x * .3, vy: rand(.25, .6), vz: rand(-.5, .5) + wind.z * .3, s: rand(.8, 1.3) }); p.m.position.set(c.x0 === undefined ? c.x : c.x, c.y + .1, c.z); p.m.visible = true; } }
+    if (c.t > c.life) GREN.smokes.splice(i, 1);
+  }
+  for (const p of smokeSprites) {
+    if (!p.m.visible) continue;
+    p.t += dt; const k = p.t / p.life;
+    if (k >= 1) { p.m.visible = false; continue; }
+    p.vx *= Math.exp(-dt * .6); p.vz *= Math.exp(-dt * .6); p.vy *= Math.exp(-dt * .5);
+    p.m.position.x += (p.vx + wind.x * .3) * dt; p.m.position.y += p.vy * dt; p.m.position.z += (p.vz + wind.z * .3) * dt;
+    p.m.scale.setScalar(p.s * (.6 + Math.sqrt(k) * 4.2));
+    p.m.material.opacity = .62 * Math.min(1, p.t / .6) * (1 - k * k);
+  }
+}
+// sight lines through thick smoke are blocked
+function smokeBlocks(ax, ay, az, bx, by, bz) {
+  for (const c of GREN.smokes) {
+    if (c.dens < .45) continue;
+    const dx = bx - ax, dy = by - ay, dz = bz - az, L2 = dx * dx + dy * dy + dz * dz || 1;
+    const t = clamp(((c.x - ax) * dx + (c.y + 1.2 - ay) * dy + (c.z - az) * dz) / L2, 0, 1);
+    const px = ax + dx * t - c.x, py = ay + dy * t - (c.y + 1.2), pz = az + dz * t - c.z;
+    if (px * px + py * py * 1.6 + pz * pz < (c.r * .85) * (c.r * .85)) return true;
+  }
+  return false;
+}
+// launch speed to land a throw at a point, with a chosen angle; null if out of reach
+function throwSolve(from, to, ang, maxV) {
+  const dx = to.x - from.x, dz = to.z - from.z, d = Math.hypot(dx, dz), dy = (to.y || 0) - from.y;
+  const c = Math.cos(ang), den = 2 * c * c * (d * Math.tan(ang) - dy);
+  if (den <= 0 || d < .5) return null;
+  const v = Math.sqrt(GRAV * d * d / den); if (v > maxV) return null;
+  return [dx / d * v * c, v * Math.sin(ang), dz / d * v * c];
+}
+// ---- the player's throw ----
+function startThrow(kind) {
+  if (!player || !player.alive || !playing() || game.state === 'countdown' || pl.throwT > 0 || pl.reloading > 0 || pl.trav || pl.ladder || pl.proneK > 0) return;
+  if (!pl.gren || !pl.gren[kind]) { sndClick(3000, .2); return; }
+  pl.gren[kind]--; pl.throwT = .8; pl.throwKind = kind; pl.thrown = false; motorOn(false); updateAmmo();
+}
+function updateThrow(dt) {
+  if (!(pl.throwT > 0)) return;
+  pl.throwT -= dt;
+  const p = 1 - pl.throwT / .8;
+  if (!pl.thrown && p >= .55) {
+    pl.thrown = true;
+    // crouched it is rolled underhand; standing it is lobbed overhand, aimed by where you look
+    const under = player.crouch > .5, f = new V3(); camera.getWorldDirection(f);
+    const r = new V3().crossVectors(f, UP).normalize(), o = camera.position;
+    const speed = under ? 7 : 15.5, lift = under ? .05 : .2;
+    const dir = f.clone(); dir.y += lift; dir.normalize();
+    const start = [o.x + f.x * .35 - r.x * .12, o.y - (under ? .9 : .05), o.z + f.z * .35 - r.z * .12];
+    throwGrenade(player, pl.throwKind, start, [dir.x * speed + player.vx, dir.y * speed, dir.z * speed + player.vz]);
+    if (pl.throwKind === 'bb') callout(player, 'Grenade out!'); else callout(player, 'Smoke out!');
+  }
+  if (pl.throwT <= 0) pl.throwT = 0;
+}
+// ---- bots ----
+function botGrenades(b, dt) {
+  if (!b.gren || b.grenCD > game.time) return;
+  // a fresh grenade landing close: get away from it
+  for (const g of GREN.list) if (g.kind === 'bb' && g.team !== b.team && Math.hypot(g.x - b.x, g.z - b.z) < 5 && g.t > .3) { b.fleeFrom = g; b.fleeT = GR_KIND.bb.fuse - g.t + .3; }
+  const foe = b.foe && game.time - b.foeT < 7 ? b.foe : null;
+  // dug-in enemy that we know about but cannot see: frag them out
+  if (b.gren.bb > 0 && foe && !canSee(b, foe) && Math.random() < dt * .35) {
+    const d = Math.hypot(foe.x - b.x, foe.z - b.z);
+    if (d > 7 && d < 26) {
+      const tgt = { x: foe.x + gauss() * 1.2, y: foe.y || 0, z: foe.z + gauss() * 1.2 }, from = { x: b.x, y: 1.6 + (b.y || 0), z: b.z };
+      const v = throwSolve(from, tgt, .62, 17);
+      if (v && !segBlocked(b.x, 1.7, b.z, b.x + v[0] * .25, 1.7 + v[1] * .25, b.z + v[2] * .25)) {
+        b.gren.bb--; b.grenCD = game.time + 6; b.flinch = .5;
+        throwGrenade(b, 'bb', [from.x, from.y, from.z], v); callout(b, 'Frag out!');
+      }
+    }
+  }
+  // pinned in the open: pop smoke between us and them
+  if (b.gren.smoke > 0 && b.suppress > 1.6 && b.threat && Math.random() < dt * .5) {
+    const d = Math.hypot(b.threat.x - b.x, b.threat.z - b.z);
+    if (d > 10) {
+      const k = 5.5 / d, tgt = { x: b.x + (b.threat.x - b.x) * k, y: 0, z: b.z + (b.threat.z - b.z) * k };
+      const v = throwSolve({ x: b.x, y: 1.5, z: b.z }, tgt, .55, 12);
+      if (v) { b.gren.smoke--; b.grenCD = game.time + 4; throwGrenade(b, 'smoke', [b.x, 1.5, b.z], v); callout(b, 'Popping smoke!'); }
+    }
+  }
+}
+function resetGrenades() {
+  for (const g of GREN.list) scene.remove(g.mesh);
+  GREN.list.length = 0; GREN.smokes.length = 0;
+  for (const p of smokeSprites) p.m.visible = false;
+  pl.gren = { bb: 2, smoke: 1 }; pl.throwT = 0;
+  for (const u of units) if (!u.isPlayer) { u.gren = { bb: 1, smoke: 1 }; u.grenCD = game.time + rand(8, 20); u.fleeT = 0; }
+}
+
 /* ================= firing range ================= */
 // Practice lane: hanging steel plates and silhouettes from 10 to 100 m, one on a moving trolley.
 // Plates ring and swing when hit; the ring arrives late from far plates, just like the real thing.
@@ -3172,6 +3406,7 @@ function rangeNextGun() {
 // Snipers work alone from overwatch spots and move after a few shots.
 function canSee(a, e) {
   const ex = a.x + a.leanX, ey = (a.y || 0) + eyeY(a), ez = a.z + a.leanZ, h = height(e), ey0 = e.y || 0;
+  if (GREN.smokes.length && smokeBlocks(ex, ey, ez, e.x, ey0 + h * .7, e.z)) return false;
   return !segBlocked(ex, ey, ez, e.x + e.leanX, ey0 + h - .13, e.z + e.leanZ) || !segBlocked(ex, ey, ez, e.x + e.leanX * .5, ey0 + h * .62, e.z + e.leanZ * .5);
 }
 function perceive(b) {
@@ -3324,6 +3559,11 @@ function updateBot(b, dt) {
   if (b.reloading > 0) { b.reloading -= dt; if (b.reloading <= 0) { b.ammo = b.kit.mag; b.pammo = BOT_KITS.pistol.mag; } }
   b.drawT = Math.max(0, b.drawT - dt);
   b.suppress = Math.max(0, b.suppress - dt * .8);
+  botGrenades(b, dt);
+  if (b.fleeT > 0 && b.fleeFrom) {
+    b.fleeT -= dt; const ax = b.x - b.fleeFrom.x, az = b.z - b.fleeFrom.z, al = Math.hypot(ax, az) || 1;
+    moveUnit(b, { x: ax / al, z: az / al }, 5, dt); b.ang = Math.atan2(az, ax); b.crouch = smooth(b.crouch, 0, 8, dt); return;
+  }
   const t = b.target, K = botKit(b), G = LOADOUTS[K.gun];
   const curAmmo = () => b.weapon ? b.pammo : b.ammo;
   const foe = b.foe && game.time - b.foeT < 7 ? b.foe : null;
@@ -3479,9 +3719,8 @@ function updateBot(b, dt) {
   if (face !== null) b.ang = turnTo(b.ang, face, D.turn * dt * (speed > 4 ? .8 : 1) * (b.weapon ? 1.25 : 1));
   b.aimPitch = smooth(b.aimPitch, pitchT, 6, dt);
 }
-function moveUnit(u, mv, speed, dt) {
-  const tvx = mv ? mv.x * speed : 0, tvz = mv ? mv.z * speed : 0, k = Math.min(1, dt * (mv ? 7 : 9));
-  u.vx += (tvx - u.vx) * k; u.vz += (tvz - u.vz) * k;
+function moveUnit(u, mv, speed, dt, raw) {
+  if (!raw) { const tvx = mv ? mv.x * speed : 0, tvz = mv ? mv.z * speed : 0, k = Math.min(1, dt * (mv ? 7 : 9)); u.vx += (tvx - u.vx) * k; u.vz += (tvz - u.vz) * k; }
   u.x += u.vx * dt; u.z += u.vz * dt;
   for (const o of units) {
     if (o === u || !o.alive) continue;
@@ -3518,6 +3757,9 @@ function animateRig(u, dt) {
   else if (Math.abs(angWrap(u.legAng - aim)) > .75) legT = aim;
   u.legAng = turnTo(u.legAng, legT, dt * 7);
   r.root.rotation.order = 'YXZ'; r.root.rotation.y = Math.PI / 2 - u.legAng; r.root.rotation.x = (u.proneK || 0) * 1.5; r.root.position.y += (u.proneK || 0) * .14;
+  // lying down pivots the body forward from the feet, so slide it back to keep the head where the eyes are;
+  // your own body also sits a little behind the camera so you look down past your chest at your legs
+  { const back = (u.proneK || 0) * 1.45 + (r.self && u.alive ? .07 - Math.max(0, -(u.aimPitch || 0) - .35) * .12 : 0), fx = Math.cos(u.ang), fz = Math.sin(u.ang); r.root.position.x -= fx * back; r.root.position.z -= fz * back; }
   r.spine.rotation.y = angWrap(u.legAng - aim);
   const run = clamp((sp - 2.6) / 2.2, 0, 1), stride = 1.45 + .75 * run;
   u.phase += (back ? -1 : 1) * sp * dt / stride * TAU;
@@ -3539,13 +3781,14 @@ function animateRig(u, dt) {
   r.hips.rotation.z = Math.sin(ph) * .045 * mvK; r.hips.rotation.y = -Math.sin(ph) * .08 * mvK;
   u.flinch = Math.max(0, (u.flinch || 0) - dt * 4);
   const breathe = Math.sin(game.time * 1.7 + u.seed) * .012;
-  r.spine.rotation.x = .1 * run + .14 * cw + .2 * kn - u.aimPitch * .8 - u.flinch * .25 + breathe + Math.sin(ph * 2) * .02 * mvK;
+  r.spine.rotation.x = .1 * run + .14 * cw + .2 * kn - (r.self ? Math.max(0, -u.aimPitch - .3) * .9 : u.aimPitch * .8) - u.flinch * .25 + breathe + Math.sin(ph * 2) * .02 * mvK;
   r.spine.rotation.z = -Math.sin(ph) * .03 * mvK;
+  if (r.self) r.spine.position.z = u.alive ? -.24 : 0;
   r.head.rotation.x = -u.aimPitch * .25 + .1;
   r.head.rotation.y = u.alive ? 0 : Math.sin(game.time * .7 + u.seed) * .4;
   // weapon pose and two-bone IK arms; the sidearm is held out at arm's length
   const wi = u.alive && u.weapon ? 1 : 0, gm = r.guns[wi], base = wi ? PISTOL_POSE : RIFLE_POSE;
-  r.guns[0].g.visible = wi === 0; r.guns[1].g.visible = wi === 1;
+  r.guns[0].g.visible = wi === 0 && !r.self; r.guns[1].g.visible = wi === 1 && !r.self;
   const reloading = u.alive && u.reloading > 0 && !wi, rp01 = reloading ? 1 - u.reloading / u.reloadTotal : -1;
   u.lowK = smooth(u.lowK, !u.alive ? 1 : u.drawT > 0 ? .9 : (run > .6 && !u.target && !u.foe ? .65 : 0), u.drawT > 0 ? 9 : 5, dt);
   const g = gm.g, lk = u.lowK;
@@ -3570,7 +3813,7 @@ function animateRig(u, dt) {
   setGrip(r.handR, gm.fR.r); setGrip(r.handL, lFr ? lFr.r : u.alive ? gm.fM.r : .04);
   r.rag.visible = !u.alive;
   if (!u.alive) r.rag.rotation.y = Math.sin(game.time * 6 + u.seed) * .4;
-  if (r.marker) r.marker.visible = u.alive;
+  if (r.marker) r.marker.visible = u.alive && !r.self;
   const stepN = Math.floor(u.phase / Math.PI);
   if (stepN !== u.stepN) { u.stepN = stepN; if (mvK > .4) sndStep(u.x, u.z, false, run > .5); }
 }
@@ -3714,7 +3957,13 @@ function updatePlayer(dt) {
   if (pl.air) speed *= .9;
   if (pl.ladder) climbLadder(u, dt, fz, fwx, fwz);
   else if (!updateTraverse(u, dt)) {
-    moveUnit(u, ml ? { x: mx, z: mz } : null, speed, dt);
+    // feet on the ground push you up to speed and friction stops you; in the air you can barely steer
+    { const tvx = ml ? mx * speed : 0, tvz = ml ? mz * speed : 0, dvx = tvx - u.vx, dvz = tvz - u.vz, dl = Math.hypot(dvx, dvz);
+      const speeding = tvx * u.vx + tvz * u.vz > 0 && Math.hypot(tvx, tvz) > Math.hypot(u.vx, u.vz);
+      const acc = (pl.air ? 2.2 : speeding ? 24 : 17) * ((pl.stagger || 0) > 0 ? .35 : 1), stp = Math.min(dl, acc * dt);
+      if (dl > 1e-6) { u.vx += dvx / dl * stp; u.vz += dvz / dl * stp; } }
+    pl.stagger = Math.max(0, (pl.stagger || 0) - dt);
+    moveUnit(u, null, 0, dt, true);
     if (ml > 0 && !prone && !frozen) mountLadder(u, fz, fwx, fwz, mx, mz);
     const floor = floorAt(u.x, u.z, u.y);
     if (keys.Space && !pl.spaceHeld && u.y <= floor + .01 && !frozen && !prone && !pl.ladder) {
@@ -3729,7 +3978,12 @@ function updatePlayer(dt) {
     }
     if (!pl.trav && !pl.ladder) {
       u.vy -= GRAV * dt; u.y += u.vy * dt;
-      if (u.y <= floor) { if (u.vy < -2.5) sndStep(u.x, u.z, true, true); u.y = floor; u.vy = 0; }
+      if (u.y <= floor) {
+        // landing: the legs soak it up, harder drops bend you further and slow you for a moment
+        const impact = -u.vy;
+        if (impact > 2.5) { sndStep(u.x, u.z, true, true); pl.landDip = Math.min(.42, (pl.landDip || 0) + (impact - 2.5) * .045); if (impact > 7) { pl.stagger = Math.min(.9, (impact - 7) * .25 + .3); pl.stamina = Math.max(0, pl.stamina - .25); sndStep(u.x, u.z, true, true); } }
+        u.y = floor; u.vy = 0;
+      }
       u.crouch = smooth(u.crouch, crouching ? 1 : 0, 10, dt);
     }
   }
@@ -3737,6 +3991,7 @@ function updatePlayer(dt) {
   u.ang = Math.atan2(fwz, fwx);
   const spd = Math.hypot(u.vx, u.vz);
   pl.stamina = clamp(pl.stamina + (sprinting && spd > 4 ? -.16 : spd > .5 ? .05 : .12) * dt, 0, 1);
+  u.aimPitch = pl.pitch;
   pl.ads = smooth(pl.ads, wantAds && !sprinting ? 1 : 0, (optic === 'scope' ? 9 : 12) * gun.handling, dt);
   if (sprinting) pl.sprintOut = .1 + gun.kg * .045; else pl.sprintOut = Math.max(0, (pl.sprintOut || 0) - dt);
   pl.vib = (pl.vib || 0) * Math.exp(-dt * 22);
@@ -3765,7 +4020,8 @@ function updatePlayer(dt) {
   const auto = gun.auto && pl.auto;
   const trig = auto ? keys.Mouse0 : pl.triggerEdge;
   pl.triggerEdge = false;
-  const canFire = !frozen && !sprinting && !(pl.sprintOut > 0) && !pl.trav && !pl.ladder && !(prone && (!proneSet || pl.crawlK > .15)) && pl.reloading <= 0 && vm.boltA <= 0 && pl.swapT <= 0 && pl.flipT <= 0;
+  updateThrow(dt);
+  const canFire = !(pl.throwT > 0) && !frozen && !sprinting && !(pl.sprintOut > 0) && !pl.trav && !pl.ladder && !(prone && (!proneSet || pl.crawlK > .15)) && pl.reloading <= 0 && vm.boltA <= 0 && pl.swapT <= 0 && pl.flipT <= 0;
   // an AEG's motor has to spin the gears up before the first BB; once it is turning, the rest follow at full rate
   if (!keys.Mouse0) pl.spun = false;
   if (pl.pend > 0) {
@@ -3785,8 +4041,9 @@ function updatePlayer(dt) {
   pl.bob += spd * dt * 2.3;
   const bobK = Math.min(1, spd / 4) * (1 - pl.ads * .85) * (pl.air ? 0 : 1);
   const bobY = Math.sin(pl.bob * 2) * .03 * bobK, bobX = Math.cos(pl.bob) * .02 * bobK;
-  camera.position.set(u.x + lx + rtx * bobX, u.y + eyeY(u) + bobY - Math.abs(pl.lean) * .05 - (pl.eyeDip || 0), u.z + lz + rtz * bobX);
-  const vb = pl.vib || 0;
+  camera.position.set(u.x + lx + rtx * bobX, u.y + eyeY(u) + bobY - Math.abs(pl.lean) * .05 - (pl.eyeDip || 0) - (pl.landDip || 0), u.z + lz + rtz * bobX);
+  pl.landDip = (pl.landDip || 0) * Math.exp(-dt * 5.5);
+  const vb = (pl.vib || 0) + (pl.shake || 0) * .012; pl.shake = (pl.shake || 0) * Math.exp(-dt * 5);
   camera.rotation.set(pl.pitch + sy - pl.rk * .06 + Math.sin(game.time * 97) * vb, pl.yaw + sx + Math.sin(game.time * 83 + 1) * vb * .7, -pl.lean * .14 - fx * .012 * (1 - pl.ads) - (pl.travRoll || 0));
   const adsF = optic === 'scope' ? 66 : optic === 'iron' ? 64 : 60;
   camera.fov = 75 + (adsF - 75) * pl.ads + (sprinting ? 5 : 0); camera.updateProjectionMatrix();
@@ -3867,6 +4124,7 @@ function updateViewmodel(dt) {
   vm.kick = Math.max(0, vm.kick - dt * 16);
   pos.z += vm.kick * (gun.cycle ? .05 : gun.side ? .03 : .018);
   const swapK = pl.swapT / .45; pos.y += Math.sin(game.time * 131) * (pl.vib || 0) * 2; pos.y -= swapK * .28 + (pl.travK || 0) * .24; pos.x -= (pl.travK || 0) * .08;
+  const thK = pl.throwT > 0 ? Math.sin(Math.PI * (1 - pl.throwT / .8)) : 0; pos.y -= thK * .14; pos.x += thK * .05;
   pl.climbK = smooth(pl.climbK || 0, pl.ladder ? 1 : 0, 8, dt); pos.y -= pl.climbK * .3; pos.x -= pl.climbK * .1;
   // going prone or getting up the rifle dips with you; crawling, it is carried across the body by the grip and the mag
   const pk = pl.proneK || 0, ck = pl.crawlK || 0, bk = pl.bipodK || 0, ptr = pk > 0 && pk < 1 ? Math.sin(Math.PI * pk) : 0, btr = bk > 0 && bk < 1 ? Math.sin(Math.PI * bk) : 0;
@@ -4059,7 +4317,7 @@ function frame(now) {
   updatePlayer(dt);
   if (!player.alive) updateSpectator(dt);
   playerSpot(dt);
-  updateBBs(dt); updateRange(dt);
+  updateBBs(dt); updateRange(dt); updateGrenades(dt);
   for (const u of units) animateRig(u, dt);
   if (game.state === 'live') game.roundT -= dt;
   if (RANGE.on && !netGame) {}
@@ -4137,6 +4395,8 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyL' && RANGE.on && playing()) rangeNextGun();
   if (e.code === 'KeyB' && gun.auto) { pl.auto = !pl.auto; sndClick(2200, .3); updateAmmo(); }
   if (e.code === 'KeyT') swapOptic();
+  if (e.code === 'KeyG' && !e.repeat) startThrow('bb');
+  if (e.code === 'KeyH' && !e.repeat) startThrow('smoke');
   if (e.code === 'Space' && pl.proneWant && !e.repeat) pl.proneWant = false;
   if (e.code === 'KeyC' && playing() && player && player.alive && gun.key === 'sniper' && slot === 0 && !pl.ladder && !e.repeat) pl.proneWant = !pl.proneWant;
   if (e.code === 'BracketRight' && playing()) adjustHop(1);
@@ -4522,6 +4782,7 @@ function onRelay(from, d) {
       sndShot(u.x, u.z, false, G.snd); u.flinch = Math.max(u.flinch || 0, .12); if (net.host) hearShot(u);
       break;
     }
+    case 'gr': { const u = units[d.o]; if (u && GR_KIND[d.k] && Array.isArray(d.p)) throwGrenade(u, d.k, d.p, d.v, true); break; }
     case 'hit': { if (net.host) break; const v = units[d.v], s = units[d.s]; if (v && s && v.alive) registerHit(v, s, d.d); break; }
     case 'round':
       if (net.host) break;
