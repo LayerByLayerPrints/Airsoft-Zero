@@ -2106,7 +2106,7 @@ function strands(parent, n, place) {
   for (let i = 0; i < n; i++) {
     const [x, y, z, len] = place(i); if (len <= 0) continue;
     const m = new THREE.Mesh(STRAND_GEO, GHILLIE_MATS[i % GHILLIE_MATS.length]);
-    m.position.set(x, y, z); m.rotation.set(rand(-.35, .35) + (z > 0 ? .15 : -.15), Math.random() * TAU, rand(-.35, .35)); m.scale.set(rand(.8, 1.5), len, 1);
+    m.position.set(x, y, z); m.rotation.set(rand(-.3, .3) + (z > 0 ? .12 : -.12), Math.random() * TAU, rand(-.3, .3)); m.scale.set(rand(.8, 1.5), len * 1.6, 1);
     m.castShadow = true; parent.add(m);
   }
 }
@@ -4141,7 +4141,7 @@ function buildVeil() {
     const x = -.175 + (i + Math.random() * .6) / N * .35;
     VEIL.s.push({
       anchor: new V3(x, .104 + Math.abs(x) * .22 + rand(0, .012), -.1 - rand(0, .02)),
-      seg: rand(.02, .034) * (Math.abs(x) > .11 ? 1.2 : 1), w: rand(.007, .012),
+      seg: rand(.052, .088) * (Math.abs(x) > .11 ? 1.2 : 1), w: rand(.008, .014),
       p: Array.from({ length: P }, () => new V3()), q: Array.from({ length: P }, () => new V3())
     });
   }
@@ -4161,7 +4161,7 @@ function updateVeil(dt) {
   if (on) buildVeil();
   if (!VEIL.mesh) return;
   VEIL.mesh.visible = on; if (!on || dt <= 0) { VEIL.ready = false; return; }
-  VEIL.mat.color.copy(GHILLIE_MATS[1].color).multiplyScalar(.75);
+  VEIL.mat.color.copy(GHILLIE_MATS[1].color).multiplyScalar(.45);
   camera.updateMatrixWorld(); _camInv.copy(camera.matrixWorld).invert();
   const jump = !VEIL.ready || camera.position.distanceTo(VEIL.last) > 1.2; VEIL.last.copy(camera.position);
   const SUB = 3, h = Math.min(dt, .05) / SUB, damp = .985, gy = -9.8 * h * h, parted = clamp((pl.ads - .3) / .5, 0, 1);
@@ -4187,8 +4187,8 @@ function updateVeil(dt) {
         let moved = false;
         if (_vl.z > -.08) { _vl.z = -.08; moved = true; }
         // the brim and the hood's shape hold the veil to the top of your view
-        const floorY = .012 + Math.abs(_vl.x) * .15; if (_vl.y < floorY) { _vl.y = floorY; moved = true; }
-        if (parted > 0 && Math.abs(_vl.x) < .13 && _vl.y < .088 * parted) { _vl.y = .088 * parted; moved = true; }
+        const floorY = -.11 + Math.abs(_vl.x) * .15; if (_vl.y < floorY) { _vl.y = floorY; moved = true; }
+        if (parted > 0 && Math.abs(_vl.x) < .14 && _vl.y < .088 * parted) { _vl.y = lerp(_vl.y, .088, parted); moved = true; }
         if (moved) st.p[k].copy(_vl).applyMatrix4(camera.matrixWorld);
       }
     }
