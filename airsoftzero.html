@@ -224,6 +224,7 @@ button{font:inherit;color:inherit}
         <div class="seg" data-key="mode">
           <button type="button" id="m-squad" data-v="squad" aria-pressed="true">With squad</button>
           <button type="button" id="m-solo" data-v="solo" aria-pressed="false">Solo</button>
+          <button type="button" id="m-duel" data-v="duel" aria-pressed="false">1v1 duel</button>
           <button type="button" id="m-range" data-v="range" aria-pressed="false">Firing range</button>
         </div></div>
       <div class="opt"><h3>Enemy team size</h3>
@@ -254,6 +255,12 @@ button{font:inherit;color:inherit}
         <button type="button" id="fs-large" data-v="large" aria-pressed="true">Large · 140 × 84 m</button>
         <button type="button" id="fs-huge" data-v="huge" aria-pressed="false">Huge · 200 × 120 m</button>
       </div></div>
+      <div class="opt"><h3>Graphics</h3>
+        <div class="seg" data-key="gfx">
+          <button type="button" id="gx-high" data-v="high" aria-pressed="true">High</button>
+          <button type="button" id="gx-balanced" data-v="balanced" aria-pressed="false">Balanced</button>
+          <button type="button" id="gx-fast" data-v="fast" aria-pressed="false">Fast</button>
+        </div></div>
     <div class="opt"><h3>Field</h3>
       <div class="seg" data-key="map">
         <button type="button" id="f-lumber" data-v="lumber" aria-pressed="true">Lumber Yard</button>
@@ -278,6 +285,7 @@ button{font:inherit;color:inherit}
           <div class="playlists seg" data-key="playlist">
             <button type="button" class="gun" id="p-quick" data-v="quick" aria-pressed="true"><strong>Quick play</strong><span class="chrono">Up to 4 v 4 · real players · unrated</span><span class="desc">Queue with everyone online. AI fills any empty slots.</span></button>
             <button type="button" class="gun" id="p-ranked" data-v="ranked" aria-pressed="false"><strong>Ranked</strong><span class="chrono">Up to 5 v 5 · real players · rated</span><span class="desc">Matched with players near your rating. Teams are balanced by rating.</span></button>
+            <button type="button" class="gun" id="p-duel" data-v="duel" aria-pressed="false"><strong>1v1 Duel</strong><span class="chrono">1 v 1 · small field · rated</span><span class="desc">Just you and one opponent. Against a player online, or an AI rival in practice.</span></button>
             <button type="button" class="gun" id="p-big" data-v="big" aria-pressed="false"><strong>Big battle</strong><span class="chrono">Up to 12 v 12 · real players · unrated</span><span class="desc">Large-scale fights on a big field. AI fills any empty slots.</span></button>
           </div>
           <div class="netrow"><button type="button" class="ghost" id="roomCreate">Create private room</button><input id="roomCode" maxlength="4" aria-label="Room code" placeholder="CODE" autocomplete="off" spellcheck="false"><button type="button" class="ghost" id="roomJoin">Join room</button></div>
@@ -312,7 +320,7 @@ button{font:inherit;color:inherit}
       <div class="keys">
         <span><kbd>WASD</kbd>move</span><span><kbd>Mouse</kbd>aim</span><span><kbd>LMB</kbd>fire</span><span><kbd>RMB</kbd>aim down sights</span>
         <span><kbd>Wheel</kbd>turn the scope power ring</span><span><kbd>T</kbd>flip magnifier or roll to offset dot</span><span><kbd>Shift</kbd>sprint, or hold breath when aiming</span><span><kbd>C</kbd>crouch</span><span><kbd>Q</kbd><kbd>F</kbd>lean</span>
-        <span><kbd>Space</kbd>jump · moving into cover vaults it, standing still climbs on</span><span><kbd>R</kbd>reload</span><span><kbd>1</kbd><kbd>2</kbd><kbd>X</kbd>primary or sidearm</span><span><kbd>B</kbd>fire mode</span><span><kbd>M</kbd>mute mic (online)</span><span><kbd>E</kbd>hold to aim</span><span><kbd>Esc</kbd>pause</span>
+        <span><kbd>Space</kbd>jump · vault low cover while moving · jump onto things from a standstill</span><span><kbd>R</kbd>reload</span><span><kbd>1</kbd><kbd>2</kbd><kbd>X</kbd>primary or sidearm</span><span><kbd>B</kbd>fire mode</span><span><kbd>C</kbd>crouch · prone with the bolt rifle</span><span><kbd>[</kbd><kbd>]</kbd>hop-up</span><span><kbd>M</kbd>mute mic (online)</span><span><kbd>E</kbd>hold to aim</span><span><kbd>Esc</kbd>pause</span>
       </div>
       <button type="button" class="go" id="start" disabled>Loading</button>
     </div>
@@ -391,7 +399,7 @@ function vnoise(x, y) {
 const fbm = (x, y) => vnoise(x, y) * .5 + vnoise(x * 2.03, y * 2.03) * .25 + vnoise(x * 4.1, y * 4.1) * .125 + vnoise(x * 8.2, y * 8.2) * .0625;
 
 /* ================= settings ================= */
-const settings = { mode: 'squad', enemies: 4, diff: 'regular', loadout: 'aeg', optic: 'scope', sidearm: 'pistol', map: 'lumber', voice: 'on', field: 'large' };
+const settings = { mode: 'squad', enemies: 4, diff: 'regular', loadout: 'aeg', optic: 'scope', sidearm: 'pistol', map: 'lumber', voice: 'on', field: 'large', gfx: 'high' };
 // saved data lives under airsoftzero-* keys; anything saved before the rename is still read
 const store = {
   get(k) { try { const v = localStorage.getItem('airsoftzero-' + k); return v !== null ? v : localStorage.getItem('hitcall-' + k); } catch (e) { return null; } },
@@ -449,6 +457,15 @@ const LOADOUTS = {
   mpistol: { name: 'Machine pistol', model: 'mpistol', auto: true, rpm: 1100, joule: .8, bb: .0002, hopR: 1.2, hip: .026, ads: .009, mag: 30, mags: 3, reload: 1.6, move: 1.12, recoil: .006, optics: ['iron'], zoom: [1, 1], zoom0: 1, snd: 'pistol', side: true }
 };
 for (const k in LOADOUTS) { const g = LOADOUTS[k]; g.key = k; g.v0 = muzzleV(g.joule, g.bb); g.k = dragK(g.bb); g.interval = g.auto ? 60 / g.rpm : (g.cycleT || g.semi || .12); g.motor = g.auto && !g.side; }
+// how real guns differ in the hand: weight (kg) sets how fast it comes up to the eye, how much it drifts and drags when
+// you turn, and how long after a sprint before it is on target. AEGs need their motor to spin the gears before the
+// first BB leaves; gas guns vent a little vapour; gearboxes and springs buzz through the gun when they fire.
+const GUN_REAL = {
+  aeg: { kg: 3.1, spinUp: .045, vib: .0011 }, cqb: { kg: 2.4, spinUp: .035, vib: .0009 }, dmr: { kg: 4.3, spinUp: .05, vib: .0014 },
+  lmg: { kg: 7.2, spinUp: .065, vib: .0017 }, sniper: { kg: 4.9, vib: .0022 }, shotgun: { kg: 3.3, gas: true, vib: .0008 },
+  pistol: { kg: .9, gas: true, vib: .0004 }, mpistol: { kg: 1.3, gas: true, vib: .0006 }
+};
+for (const k in LOADOUTS) { const g = LOADOUTS[k]; Object.assign(g, GUN_REAL[k]); g.handling = clamp(Math.pow(3.1 / g.kg, .45), .62, 1.5); }
 // what each bot carries: magazine, reload time, burst length multiplier, accuracy multiplier, spotting range multiplier, and gap between semi-auto shots
 const BOT_KITS = {
   aeg:    { gun: 'aeg', mag: 90, reload: 3.0, burst: [1, 1.2], err: 1, view: 1 },
@@ -489,6 +506,7 @@ function resize() {
   renderer.setSize(w, h, false);
   camera.aspect = w / h; camera.updateProjectionMatrix();
   wCam.aspect = w / h; wCam.updateProjectionMatrix();
+  if (window.__postSize) window.__postSize();
 }
 addEventListener('resize', resize); resize();
 
@@ -506,13 +524,115 @@ sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02;
 scene.add(sun, sun.target);
 const hemi = new THREE.HemisphereLight(0xc4d8ff, 0x6b5a40, 0.6); scene.add(hemi);
 
+/* ---- post-processing ----
+   The world is drawn in linear HDR into a multisampled half-float target, then: bright parts bleed into a soft bloom,
+   the sun throws light shafts through trees and gaps, and a final pass does filmic tone mapping, a gentle colour grade,
+   lens vignette, a touch of edge fringing and fine film grain. */
+const POST = { on: false, ok: false, rt: null, a: null, b: null, rays: null, sunUv: new THREE.Vector2(), sunK: 0 };
+const isGL2 = !!renderer.capabilities.isWebGL2;
+POST.ok = isGL2 && !!renderer.extensions.get('EXT_color_buffer_float');
+const fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), fsScene = new THREE.Scene();
+const fsQuad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2)); fsQuad.frustumCulled = false; fsScene.add(fsQuad);
+const FS_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0., 1.); }';
+const fsMat = (frag, uniforms) => new THREE.ShaderMaterial({ vertexShader: FS_VERT, fragmentShader: frag, uniforms, depthTest: false, depthWrite: false });
+const PM = {
+  bright: fsMat(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 texel; uniform float thr;
+    void main(){ vec3 c = .25 * (texture2D(tSrc, vUv + texel * vec2(-1., -1.)).rgb + texture2D(tSrc, vUv + texel * vec2(1., -1.)).rgb + texture2D(tSrc, vUv + texel * vec2(-1., 1.)).rgb + texture2D(tSrc, vUv + texel * vec2(1., 1.)).rgb);
+      c = min(c, vec3(40.)); float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(c * smoothstep(thr, thr * 2.2, l), 1.); }`,
+    { tSrc: { value: null }, texel: { value: new THREE.Vector2() }, thr: { value: 1.1 } }),
+  blur: fsMat(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 dir;
+    void main(){ vec3 c = texture2D(tSrc, vUv).rgb * .2270270;
+      c += (texture2D(tSrc, vUv + dir * 1.3846154).rgb + texture2D(tSrc, vUv - dir * 1.3846154).rgb) * .3162162;
+      c += (texture2D(tSrc, vUv + dir * 3.2307692).rgb + texture2D(tSrc, vUv - dir * 3.2307692).rgb) * .0702703;
+      gl_FragColor = vec4(c, 1.); }`, { tSrc: { value: null }, dir: { value: new THREE.Vector2() } }),
+  rays: fsMat(`varying vec2 vUv; uniform sampler2D tSrc; uniform vec2 sunUv; uniform float k;
+    void main(){ vec2 d = (vUv - sunUv) * (1. / 30.); vec2 uv = vUv; vec3 acc = vec3(0.); float w = 1.;
+      for (int i = 0; i < 30; i++) { uv -= d; acc += texture2D(tSrc, uv).rgb * w; w *= .95; }
+      gl_FragColor = vec4(acc * (k / 30.) * vec3(1., .9, .75), 1.); }`, { tSrc: { value: null }, sunUv: { value: new THREE.Vector2() }, k: { value: 0 } }),
+  final: fsMat(`varying vec2 vUv; uniform sampler2D tScene; uniform sampler2D tBloom; uniform sampler2D tRays; uniform float exposure; uniform float bloomK; uniform float time; uniform vec2 res; uniform float scoped;
+    vec3 RRTAndODTFit(vec3 v){ vec3 a = v * (v + .0245786) - .000090537; vec3 b = v * (.983729 * v + .4329510) + .238081; return a / b; }
+    vec3 aces(vec3 c){ const mat3 I = mat3(vec3(.59719, .07600, .02840), vec3(.35458, .90834, .13383), vec3(.04823, .01566, .83777));
+      const mat3 O = mat3(vec3(1.60475, -.10208, -.00327), vec3(-.53108, 1.10813, -.07276), vec3(-.07367, -.00605, 1.07602));
+      return clamp(O * RRTAndODTFit(I * c), 0., 1.); }
+    vec3 toSRGB(vec3 c){ return mix(c * 12.92, pow(c, vec3(.41666)) * 1.055 - .055, step(.0031308, c)); }
+    float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+    void main(){
+      vec2 cc = vUv - .5; float r2 = dot(cc, cc);
+      vec2 ca = cc * r2 * .012 * (1. - scoped);
+      vec3 c = vec3(texture2D(tScene, vUv + ca).r, texture2D(tScene, vUv).g, texture2D(tScene, vUv - ca).b);
+      c += texture2D(tBloom, vUv).rgb * bloomK + texture2D(tRays, vUv).rgb;
+      c = aces(c * exposure / .6);
+      c = toSRGB(c);
+      float l = dot(c, vec3(.2126, .7152, .0722));
+      c = mix(vec3(l), c, 1.1);                                       // a little more colour
+      c = c + (c - .5) * .07 * (1. - abs(c - .5) * 2.);              // gentle S-curve contrast
+      c += mix(vec3(-.008, .0, .014), vec3(.016, .006, -.012), smoothstep(.15, .85, l));   // cool shadows, warm highlights
+      vec2 v = cc * vec2(res.x / res.y, 1.); c *= 1. - .32 * smoothstep(.35, 1.05, length(v));
+      c += (hash(vUv * res + fract(time) * 91.7) - .5) * .018;
+      gl_FragColor = vec4(c, 1.); }`,
+    { tScene: { value: null }, tBloom: { value: null }, tRays: { value: null }, exposure: { value: .72 }, bloomK: { value: .55 }, time: { value: 0 }, res: { value: new THREE.Vector2() }, scoped: { value: 0 } })
+};
+function mkRT(w, h, ms) {
+  const o = { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, type: THREE.HalfFloatType, format: THREE.RGBAFormat, depthBuffer: !!ms, stencilBuffer: false };
+  const rt = ms && THREE.WebGLMultisampleRenderTarget ? new THREE.WebGLMultisampleRenderTarget(w, h, o) : new THREE.WebGLRenderTarget(w, h, o);
+  if (ms && rt.samples !== undefined) rt.samples = 4;
+  return rt;
+}
+function postSize() {
+  if (!POST.on) return;
+  const s = renderer.getDrawingBufferSize(new THREE.Vector2()), w = Math.max(4, s.x), h = Math.max(4, s.y);
+  for (const k of ['rt', 'a', 'b', 'rays']) if (POST[k]) POST[k].dispose();
+  POST.rt = mkRT(w, h, true);
+  POST.a = mkRT(w >> 2, h >> 2); POST.b = mkRT(w >> 2, h >> 2); POST.rays = mkRT(w >> 2, h >> 2);
+  PM.final.uniforms.res.value.set(w, h);
+}
+function fsPass(mat, target) { fsQuad.material = mat; renderer.setRenderTarget(target); renderer.render(fsScene, fsCam); }
+const _sunP = new V3();
+function postProcess() {
+  const q = POST.a, qw = q.width, qh = q.height;
+  PM.bright.uniforms.tSrc.value = POST.rt.texture; PM.bright.uniforms.texel.value.set(1 / POST.rt.width, 1 / POST.rt.height); fsPass(PM.bright, POST.a);
+  // light shafts from the sun when it is on or near the screen
+  _sunP.copy(SUN_DIR).multiplyScalar(400).add(camera.position).project(camera);
+  const facing = _sunP.z < 1 ? clamp(1.25 - Math.max(Math.abs(_sunP.x), Math.abs(_sunP.y)) * .55, 0, 1) : 0;
+  if (facing > 0 && settings.gfx === 'high') {
+    PM.rays.uniforms.tSrc.value = POST.a.texture; PM.rays.uniforms.sunUv.value.set(_sunP.x * .5 + .5, _sunP.y * .5 + .5); PM.rays.uniforms.k.value = .55 * facing;
+    fsPass(PM.rays, POST.rays);
+  } else { renderer.setRenderTarget(POST.rays); renderer.clear(); }
+  // two rounds of separable blur, the second wider
+  for (const r of [1, 2.2]) {
+    PM.blur.uniforms.tSrc.value = POST.a.texture; PM.blur.uniforms.dir.value.set(r / qw, 0); fsPass(PM.blur, POST.b);
+    PM.blur.uniforms.tSrc.value = POST.b.texture; PM.blur.uniforms.dir.value.set(0, r / qh); fsPass(PM.blur, POST.a);
+  }
+  const u = PM.final.uniforms;
+  u.tScene.value = POST.rt.texture; u.tBloom.value = POST.a.texture; u.tRays.value = POST.rays.texture;
+  u.exposure.value = renderer.toneMappingExposure; u.time.value = performance.now() / 1000;
+  u.scoped.value = typeof pl !== 'undefined' && pl.ads > .8 ? 1 : 0;
+  fsPass(PM.final, null);
+}
+// graphics quality: High (everything), Balanced (lower resolution and shadows, no light shafts), Fast (no post effects)
+function applyGfx() {
+  const q = settings.gfx || 'high';
+  renderer.setPixelRatio(Math.min(devicePixelRatio || 1, q === 'high' ? 1.75 : q === 'balanced' ? 1.25 : 1));
+  const sm = q === 'high' ? 4096 : 2048;
+  if (sun.shadow.mapSize.x !== sm) { sun.shadow.mapSize.set(sm, sm); if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; } }
+  POST.on = POST.ok && q !== 'fast';
+  renderer.toneMapping = POST.on ? THREE.NoToneMapping : THREE.ACESFilmicToneMapping;
+  renderer.outputEncoding = POST.on ? THREE.LinearEncoding : THREE.sRGBEncoding;
+  skyU.lin.value = POST.on ? 1 : 0;
+  scene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+  wScene.traverse(o => { if (o.material) for (const m of [].concat(o.material)) m.needsUpdate = true; });
+  resize();
+}
+if (POST.ok) scopeRT.texture.type = THREE.HalfFloatType;
+window.__postSize = postSize;
+
 /* ================= sky ================= */
-const skyU = { sunDir: { value: SUN_DIR }, uTime: { value: 0 }, zen: { value: new THREE.Color(.16, .34, .66) }, hor: { value: new THREE.Color(.66, .74, .80) }, gnd: { value: new THREE.Color(.42, .43, .40) } };
+const skyU = { sunDir: { value: SUN_DIR }, uTime: { value: 0 }, zen: { value: new THREE.Color(.16, .34, .66) }, hor: { value: new THREE.Color(.66, .74, .80) }, gnd: { value: new THREE.Color(.42, .43, .40) }, lin: { value: 0 } };
 function skyMaterial() {
   return new THREE.ShaderMaterial({
     uniforms: skyU, side: THREE.BackSide, depthWrite: false, fog: false,
     vertexShader: 'varying vec3 vDir; void main(){ vDir = normalize(position); vec4 p = modelViewMatrix*vec4(position,1.); gl_Position = projectionMatrix*p; gl_Position.z = gl_Position.w; }',
-    fragmentShader: `varying vec3 vDir; uniform vec3 sunDir; uniform float uTime; uniform vec3 zen; uniform vec3 hor; uniform vec3 gnd;
+    fragmentShader: `varying vec3 vDir; uniform vec3 sunDir; uniform float uTime; uniform vec3 zen; uniform vec3 hor; uniform vec3 gnd; uniform float lin;
       float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
       float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
       float fbm(vec2 p){float v=0.,a=.5;for(int i=0;i<5;i++){v+=a*n(p);p*=2.03;a*=.5;}return v;}
@@ -528,7 +648,7 @@ function skyMaterial() {
           vec3 cc = mix(vec3(.82,.84,.86), vec3(1.), pow(s, 4.));
           c = mix(c, cc, cl * .8);
         }
-        gl_FragColor = vec4(c, 1.);
+        gl_FragColor = vec4(mix(c, pow(max(c, vec3(0.)), vec3(2.2)) * .82, lin), 1.);
       }`
   });
 }
@@ -967,14 +1087,139 @@ function applyTheme(th) {
   hemi.color.setHex(th.hemi[0]); hemi.groundColor.setHex(th.hemi[1]); hemi.intensity = th.hemi[2];
   renderer.toneMappingExposure = th.exp;
 }
+// ---- climbing: ladders up to roofs, and sniper outposts built into trees ----
+const ladders = [];
+const OUT_F = 4.6;   // outpost floor height
+// a wooden sniper nest around a tree trunk: plank floor, low lip, corner posts and a band at the top, leaving a wide
+// shooting window on every side, a roof, and a gap in the lip where the ladder comes up
+function outpost(t) {
+  const x = t.x, z = t.z, F = OUT_F, half = 1.2, th = .1, sgn = x < 0 ? -1 : 1;
+  t.outpost = true;
+  const put = (cx, cz, w, d, h, y0) => { const b = addBox(cx, cz, w, d, h, 'plank', y0); b.outpost = true; return b; };
+  put(x, z, 2.4, 2.4, F, F - .15);
+  for (const [nx, nz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const cx = x + nx * (half - th / 2), cz = z + nz * (half - th / 2), alongX = nz !== 0;
+    const seg = (a, b, y0, h) => { const m = (a + b) / 2, L = b - a; if (alongX) put(x + m, cz, L, th, h, y0); else put(cx, z + m, th, L, h, y0); };
+    const ladderSide = nx === sgn;
+    if (ladderSide) { seg(-half, -.35, F, F + .25); seg(.35, half, F, F + .25); } else seg(-half, half, F, F + .25);
+    seg(-half, -half + .3, F + .25, F + 1.7); seg(half - .3, half, F + .25, F + 1.7);
+    seg(-half, half, F + 1.7, F + 2.1);
+  }
+  put(x, z, 2.9, 2.9, F + 2.25, F + 2.1);
+  ladders.push({ x: x + sgn * (half + .06), z, nx: sgn, nz: 0, top: F, base: 0, tree: true });
+}
+function addOutposts(key) {
+  if (key === 'desert' || key === 'range') return;
+  const want = HX > 70 ? 4 : HX > 36 ? 3 : 2, R = mulberry(key.length * 131 + Math.round(HX) * 7);
+  const clear = (x, z, self) => {
+    if (Math.abs(x) > HX - 4 || Math.abs(z) > HZ - 4 || x > -4 || x < -HX + 10) return false;
+    for (const b of boxes) if (b !== self && b.maxx > x - 2.6 && b.minx < x + 2.6 && b.maxz > z - 2.6 && b.minz < z + 2.6) return false;
+    return true;
+  };
+  const twin = b => boxes.find(o => o.kind === 'tree' && Math.abs(o.x + b.x) < .01 && Math.abs(o.z + b.z) < .01);
+  let made = 0;
+  // existing trees first, then plant new pines in open ground for maps without many trees
+  for (const b of boxes.filter(b => b.kind === 'tree' && b.x < 0).sort(() => R() - .5)) {
+    if (made >= want) break;
+    const tw = twin(b);
+    if (!tw || b.outpost || !clear(b.x, b.z, b)) continue;
+    outpost(b); outpost(tw); made++;
+  }
+  for (let k = 0; k < 400 && made < want; k++) {
+    const x = -6 - R() * (HX - 16), z = (R() * 2 - 1) * (HZ - 5);
+    if (!clear(x, z, null)) continue;
+    P(x, z, .6, .6, 9.5, 'tree');
+    const a = boxes[boxes.length - 2], b = boxes[boxes.length - 1];
+    outpost(a); outpost(b); made++;
+  }
+}
+// a ladder on the side of every building with a roof, on the side facing that team's own end of the field
+function addRoofLadders() {
+  for (const b of boxes.slice()) {
+    if (b.outpost || b.y0 < 2 || b.w < 2.4 || b.d < 2.4 || b.soft) continue;
+    const sx = b.x < 0 ? -1 : 1, sz = b.z < 0 ? -1 : 1;
+    for (const [nx, nz] of [[sx, 0], [0, sz], [-sx, 0], [0, -sz]]) {
+      const lx = nx ? (nx > 0 ? b.maxx : b.minx) + nx * .06 : b.x + (b.w / 2 - .9) * sx;
+      const lz = nz ? (nz > 0 ? b.maxz : b.minz) + nz * .06 : b.z + (b.d / 2 - .9) * sz;
+      const cx = lx + nx * .4, cz = lz + nz * .4;
+      if (Math.abs(cx) > HX - 1 || Math.abs(cz) > HZ - 1 || pointInBox(cx, .5, cz, .3) || pointInBox(cx, 1.6, cz, .3)) continue;
+      ladders.push({ x: lx, z: lz, nx, nz, top: b.h, base: 0 });
+      break;
+    }
+  }
+}
+function ladderMeshes(add) {
+  const rail = new THREE.MeshStandardMaterial({ color: 0x6a6a64, roughness: .5, metalness: .6 });
+  const wood = new THREE.MeshStandardMaterial({ color: 0x7a5a38, roughness: .9 });
+  for (const L of ladders) {
+    const mat = L.tree ? wood : rail, over = L.tree ? .35 : .9, H = L.top + over, tx = -L.nz, tz = L.nx;
+    for (const s of [-1, 1]) { const m = add(new THREE.Mesh(new THREE.BoxGeometry(.05, H, .05), mat)); m.position.set(L.x + tx * .22 * s, H / 2, L.z + tz * .22 * s); }
+    const rung = new THREE.CylinderGeometry(.018, .018, .44, 6); rung.rotateZ(Math.PI / 2); if (tz) rung.rotateY(Math.PI / 2);
+    for (let y = .3; y < H - .05; y += .3) { const m = add(new THREE.Mesh(rung, mat)); m.position.set(L.x, y, L.z); }
+  }
+}
+
+// ---- better foliage ----
+// Pine tiers with ragged, drooping branch tips and light-to-dark colour through each tier, plus rings of alpha-cut
+// needle cards around the rim so the silhouette is soft instead of a clean cone.
+function pineTier(k) {
+  const rad = 2.3 - k * .45, h = 2.9 - k * .2, seg = 22;
+  const g = new THREE.ConeGeometry(rad, h, seg, 4), pp = g.attributes.position, cols = [];
+  for (let i = 0; i < pp.count; i++) {
+    let x = pp.getX(i), y = pp.getY(i), z = pp.getZ(i);
+    const r = Math.hypot(x, z), a = Math.atan2(z, x), out = r / rad;
+    const spike = 1 + (Math.round(a / (TAU / seg)) % 2 ? .16 : -.1) * out + (fbm(Math.cos(a) * 2 + k * 3, Math.sin(a) * 2 + y) - .5) * .4 * out;
+    if (r > 1e-4) { x *= spike; z *= spike; }
+    y -= out * out * .35 + (fbm(x * 1.7 + k, z * 1.7) - .5) * .25 * out;
+    pp.setXYZ(i, x, y, z);
+    const v = .55 + out * .38 + (fbm(x * 3, z * 3 + k) - .5) * .25;
+    cols.push(v * .92, v, v * .86);
+  }
+  g.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3)); g.computeVertexNormals();
+  return g;
+}
+function mergeGeos(list) {
+  const pos = [], nor = [], uv = [], idx = []; let off = 0;
+  for (const g of list) {
+    const p = g.attributes.position, n = g.attributes.normal, u = g.attributes.uv;
+    for (let i = 0; i < p.count; i++) { pos.push(p.getX(i), p.getY(i), p.getZ(i)); nor.push(n.getX(i), n.getY(i), n.getZ(i)); uv.push(u.getX(i), u.getY(i)); }
+    const ix = g.index; for (let i = 0; i < ix.count; i++) idx.push(ix.getX(i) + off);
+    off += p.count;
+  }
+  const m = new THREE.BufferGeometry();
+  m.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); m.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); m.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); m.setIndex(idx);
+  return m;
+}
+function needleCards(k) {
+  const rad = 2.3 - k * .45, h = 2.9 - k * .2, n = 16 - k * 2, list = [];
+  for (let i = 0; i < n; i++) {
+    const a = i / n * TAU + k * .4, c = new THREE.PlaneGeometry(1.1 - k * .12, .9 - k * .08);
+    c.rotateX(-.55); c.rotateY(-a + Math.PI / 2); c.translate(Math.cos(a) * rad * .8, -h / 2 + .25, Math.sin(a) * rad * .8);
+    list.push(c);
+  }
+  return mergeGeos(list);
+}
+let NEEDLE_TEX = null;
+function needleTex() {
+  if (NEEDLE_TEX) return NEEDLE_TEX;
+  const c = mkCanvas(128, 128), x = c.getContext('2d');
+  x.clearRect(0, 0, 128, 128); x.lineCap = 'round';
+  for (let i = 0; i < 190; i++) {
+    const cx = rand(6, 122), cy = rand(4, 64), len = rand(30, 62), a = Math.PI / 2 + rand(-.7, .7);
+    x.strokeStyle = `hsl(${rand(88, 112)}, ${rand(22, 38)}%, ${rand(14, 26)}%)`; x.lineWidth = rand(2, 3.5);
+    x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * len, cy + Math.sin(a) * len); x.stroke();
+  }
+  NEEDLE_TEX = new THREE.CanvasTexture(c); NEEDLE_TEX.anisotropy = MAX_ANISO;
+  return NEEDLE_TEX;
+}
 function loadMap(id, field) {
   if (!MAPS[id]) id = 'lumber';
   field = FIELDS[field] ? field : (FIELDS[settings.field] ? settings.field : 'large');
   const F = FIELDS[field];
   curMap = id; curField = field; HX = F.hx; HZ = F.hz; ROUND_TIME = F.time;
-  boxes.length = 0; landmarks.length = 0; flags.length = 0;
+  boxes.length = 0; landmarks.length = 0; flags.length = 0; ladders.length = 0;
   MAPS[id].layout();
-  spawnCover(id); fillField(id);
+  spawnCover(id); fillField(id); addOutposts(id); addRoofLadders();
   buildBoxGrid(); buildNav();
   if (W) { scene.remove(W); W.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
   W = new THREE.Group(); scene.add(W);
@@ -1025,7 +1270,8 @@ function buildWorld(th, key) {
   const hescoMat = std({ map: hescoT.map, normalMap: hescoT.normalMap, roughness: .95 });
   const sandTop = std({ color: 0xc8b088, roughness: 1 });
   const barkMat = std({ map: barkT.map, normalMap: barkT.normalMap, roughness: 1 });
-  const leafMat = std({ color: key === 'woods' ? 0x2a4222 : 0x34492a, roughness: 1, flatShading: true });
+  const leafMat = std({ color: key === 'woods' ? 0x3a5a2c : 0x46623a, emissive: key === 'woods' ? 0x0c160a : 0x10180c, roughness: .95, vertexColors: true });
+  const clumpMat = std({ color: key === 'woods' ? 0x2c4622 : 0x38502c, emissive: 0x0b1308, roughness: .95 });
   const bushMat = std({ color: key === 'desert' ? 0x6f7a45 : 0x3b5a2a, roughness: 1, flatShading: true });
   const rockMat = std({ color: key === 'desert' ? 0x8f7656 : key === 'woods' ? 0x4f5246 : 0x66625b, roughness: .95, flatShading: true });
   const glassMat = std({ color: 0x1b2328, roughness: .1, metalness: .3 }), tyreMat = std({ color: 0x1a1a1a, roughness: .9 });
@@ -1037,7 +1283,8 @@ function buildWorld(th, key) {
   const barrelGeo = new THREE.LatheGeometry(barrelProfile, 28), lidGeo = new THREE.CircleGeometry(.29, 24);
   const blob = (seed, amt) => { const g = new THREE.IcosahedronGeometry(1, 1), pp = g.attributes.position; for (let i = 0; i < pp.count; i++) { const x = pp.getX(i), y = pp.getY(i), z = pp.getZ(i), n = 1 + (fbm(x * 1.3 + seed, z * 1.3 + y * 1.1 + seed) - .5) * amt; pp.setXYZ(i, x * n, y * n, z * n); } g.computeVertexNormals(); return g; };
   const rockGeos = [blob(3, .6), blob(17, .6), blob(29, .5)], bushGeos = [blob(5, .5), blob(41, .55)];
-  const coneGeos = [0, 1, 2, 3].map(k => { const g = new THREE.ConeGeometry(2.3 - k * .45, 2.9 - k * .2, 9, 2), pp = g.attributes.position; for (let i = 0; i < pp.count; i++) { const n = fbm(pp.getX(i) * 2 + k, pp.getZ(i) * 2) - .5; pp.setX(i, pp.getX(i) * (1 + n * .5)); pp.setZ(i, pp.getZ(i) * (1 + n * .5)); } g.computeVertexNormals(); return g; });
+  const coneGeos = [0, 1, 2, 3].map(k => pineTier(k)), cardGeos = [0, 1, 2, 3].map(k => needleCards(k));
+  const cardMat = std({ map: needleTex(), alphaTest: .45, side: THREE.DoubleSide, roughness: 1, color: key === 'woods' ? 0x9ab884 : 0xa6c08e, emissive: 0x0a1208 });
   const frondGeo = (() => { const g = new THREE.PlaneGeometry(.6, 3, 2, 8); g.rotateX(-Math.PI / 2); g.translate(0, 0, 1.5); const pp = g.attributes.position; for (let i = 0; i < pp.count; i++) { const z = pp.getZ(i), x = pp.getX(i); pp.setY(i, -Math.pow(z / 3, 2) * 1.5 + z * .25 - Math.abs(x) * .35); pp.setX(i, x * (1 - z / 3.4)); } g.computeVertexNormals(); return g; })();
   function palm(x, z, s) {
     const lean = Math.random() * TAU, segs = 7; let tx = x, tz = z;
@@ -1091,9 +1338,21 @@ function buildWorld(th, key) {
       }
       case 'tree': {
         const r = b.w / 2, t = add(new THREE.Mesh(new THREE.CylinderGeometry(r * .65, r * 1.15, 10, 9), barkMat)); t.position.set(b.x, 5, b.z);
-        for (let k = 0; k < 4; k++) { const c = add(new THREE.Mesh(coneGeos[k], leafMat)); c.position.set(b.x, 5.4 + k * 1.45, b.z); c.scale.set(.68, .9, .68); c.rotation.y = Math.random() * TAU; }
+        // an outpost tree keeps its crown above the nest, with branches hanging round the walls to half-hide it
+        const y0 = b.outpost ? OUT_F + 3.55 : 5.4, sc = b.outpost ? .8 : .68;
+        for (let k = 0; k < 4; k++) {
+          const ry = Math.random() * TAU, c = add(new THREE.Mesh(coneGeos[k], leafMat)); c.position.set(b.x, y0 + k * 1.35, b.z); c.scale.set(sc, .9, sc); c.rotation.y = ry;
+          const f = add(new THREE.Mesh(cardGeos[k], cardMat), false); f.position.copy(c.position); f.scale.copy(c.scale); f.rotation.y = ry;
+        }
+        if (b.outpost) for (let k = 0; k < 8; k++) {
+          const a = (k % 4) / 4 * TAU + Math.PI / 4 + rand(-.12, .12), rr = rand(1.55, 1.8), hi = k >= 4;
+          const m = add(new THREE.Mesh(bushGeos[k % 2], clumpMat)); m.scale.set(rand(.45, .6), rand(.35, .5), rand(.45, .6));
+          m.position.set(b.x + Math.cos(a) * rr, OUT_F + (hi ? rand(1.9, 2.4) : rand(.5, 1.3)), b.z + Math.sin(a) * rr);
+          const f = add(new THREE.Mesh(cardGeos[3], cardMat), false); f.position.copy(m.position); f.position.y += .3; f.scale.setScalar(.55); f.rotation.y = rand(0, TAU);
+        }
         break;
       }
+      case 'plank': slab(b, palMat, 1.2); break;
       case 'bush': for (let k = 0; k < 6; k++) { const rr = Math.min(b.w, b.d) * rand(.28, .42), m = add(new THREE.Mesh(bushGeos[k % 2], bushMat)); m.scale.set(rr, rr * (b.h / 1.4) * rand(.9, 1.2), rr); m.position.set(b.x + rand(-.28, .28) * b.w, rr * .9 + rand(0, .3) * b.h, b.z + rand(-.28, .28) * b.d); m.rotation.set(Math.random() * 3, Math.random() * 3, 0); } break;
       case 'car': {
         const paint = carMats[cari++ % carMats.length], L = alongX ? b.w : b.d, Wd = alongX ? b.d : b.w;
@@ -1124,6 +1383,7 @@ function buildWorld(th, key) {
     tireX.forEach((t, i) => { e.set(rand(-.05, .05), Math.random() * TAU, rand(-.05, .05)); q.setFromEuler(e); m4.compose(p.set(t.x, t.y, t.z), q, sc.set(1, 1, 1)); tireMesh.setMatrixAt(i, m4); });
     add(tireMesh);
   }
+  ladderMeshes(add);
   // perimeter netting on posts
   const netC = mkCanvas(64, 64), nx = netC.getContext('2d'); nx.strokeStyle = 'rgba(25,30,22,1)'; nx.lineWidth = 2.5;
   nx.beginPath(); nx.moveTo(0, 0); nx.lineTo(64, 64); nx.moveTo(64, 0); nx.lineTo(0, 64); nx.stroke();
@@ -1141,14 +1401,16 @@ function buildWorld(th, key) {
     const trees = [];
     for (let i = 0, n = Math.round(th.treeN * Math.sqrt(HX / 36)); i < n; i++) { let x, z; do { x = rand(-HX - 74, HX + 74); z = rand(-HZ - 58, HZ + 58); } while (Math.abs(x) < HX + 6 && Math.abs(z) < HZ + 6); trees.push({ x, z, s: rand(.8, 1.7), r: Math.random() * TAU }); }
     const trunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(.18, .32, 1, 7), std({ color: 0x4a3828, roughness: 1 }), trees.length);
-    const layers = [0, 1, 2, 3].map(k => new THREE.InstancedMesh(coneGeos[k], std({ color: 0xffffff, roughness: 1, flatShading: true }), trees.length));
+    const layers = [0, 1, 2, 3].map(k => new THREE.InstancedMesh(coneGeos[k], std({ color: 0xffffff, roughness: .95, vertexColors: true }), trees.length));
+    const cardLayers = [0, 1, 2, 3].map(k => { const L = new THREE.InstancedMesh(cardGeos[k], std({ map: needleTex(), alphaTest: .45, side: THREE.DoubleSide, roughness: 1, color: 0xffffff }), trees.length); L.castShadow = false; return L; });
     trees.forEach((t, i) => {
       q.setFromEuler(e.set(0, t.r, 0));
       m4.compose(p.set(t.x, t.s * 1.5, t.z), q, sc.set(t.s, t.s * 3, t.s)); trunkMesh.setMatrixAt(i, m4);
       const col = new THREE.Color().setHSL(.27 + rand(-.03, .03), rand(.25, .4), rand(.12, .2));
-      layers.forEach((L, k) => { m4.compose(p.set(t.x, t.s * (3 + k * 2), t.z), q, sc.set(t.s * 1.1, t.s, t.s * 1.1)); L.setMatrixAt(i, m4); L.setColorAt(i, col); });
+      const ccol = col.clone().multiplyScalar(2.6);
+      layers.forEach((L, k) => { m4.compose(p.set(t.x, t.s * (3 + k * 2), t.z), q, sc.set(t.s * 1.1, t.s, t.s * 1.1)); L.setMatrixAt(i, m4); L.setColorAt(i, col); cardLayers[k].setMatrixAt(i, m4); cardLayers[k].setColorAt(i, ccol); });
     });
-    add(trunkMesh); layers.forEach(L => add(L));
+    add(trunkMesh); layers.forEach(L => add(L)); cardLayers.forEach(L => add(L, false));
   }
   // grass blades with wind sway
   const blade = new THREE.PlaneGeometry(.05, .34, 1, 4), bp = blade.attributes.position;
@@ -1343,7 +1605,7 @@ function pointInBox(x, y, z, pad) { for (const b of boxesNear(x, z, x, z)) if (!
 function collide(u) {
   const r = .32;
   for (const b of boxesNear(u.x, u.z, u.x, u.z)) {
-    if (b.soft || b.y0 > 1.7 || (u.y || 0) >= b.h - .03) continue;
+    if (b.soft || b.y0 > (u.y || 0) + 1.7 || (u.y || 0) >= b.h - .03) continue;
     const cx = clamp(u.x, b.minx, b.maxx), cz = clamp(u.z, b.minz, b.maxz);
     const dx = u.x - cx, dz = u.z - cz, d2 = dx * dx + dz * dz;
     if (d2 < r * r) {
@@ -1380,6 +1642,18 @@ const MAT = {
   rag: new THREE.MeshStandardMaterial({ color: 0xff5f0f, emissive: 0x6a2000, side: THREE.DoubleSide, roughness: .9 }),
   dot: new THREE.MeshBasicMaterial({ color: new THREE.Color(4, .2, .1), toneMapped: false })
 };
+// fine surface grain for gun parts: anodising, moulded polymer texture and rubber stipple instead of flat CG plastic
+(() => {
+  const c = mkCanvas(128, 128), x = c.getContext('2d'), img = x.createImageData(128, 128);
+  for (let i = 0; i < 128 * 128; i++) { const v = 150 + (Math.random() - .5) * 90 + (fbm((i % 128) * .09, Math.floor(i / 128) * .09) - .5) * 60; img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = v; img.data[i * 4 + 3] = 255; }
+  x.putImageData(img, 0, 0);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(9, 9); t.anisotropy = MAX_ANISO;
+  for (const [k, bump] of [['metal', .0006], ['metalDS', .0006], ['metalWorn', .0009], ['polymer', .0012], ['tanPoly', .0014], ['odPoly', .0014], ['rubber', .002]]) {
+    const m = MAT[k]; m.roughnessMap = t; m.bumpMap = t; m.bumpScale = bump; m.needsUpdate = true;
+  }
+  // anodised aluminium reads a touch more metallic with a soft sheen; polymer furniture stays matte
+  MAT.metal.metalness = .35; MAT.metal.roughness = .5; MAT.metalDS.metalness = .35; MAT.metalWorn.metalness = .3; MAT.metalWorn.color.setHex(0x26272a);
+})();
 const SKINS = [0xc99a78, 0x8d5f43, 0xe2b896, 0x6b4430, 0xb07f5d].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: .7 }));
 let TEAM = null;
 // digital camouflage in the style of the desert (AOR1) and woodland (AOR2) patterns: pixel blocks driven by layered noise
@@ -1505,6 +1779,12 @@ function buildGunModel(kind, optic, hi, wrap) {
     P_(new THREE.CylinderGeometry(.006, .006, .055, 8).rotateZ(Math.PI / 2), MAT.metal, .028, 0, 0, 0, bolt);
     P_(new THREE.SphereGeometry(.012, 10, 8), MAT.metal, .056, -.004, 0, 0, bolt);
     o.bolt = bolt;
+    // folding bipod under the fore-end: legs swing down from along the barrel and splay out
+    const bip = new THREE.Group(); bip.position.set(0, -.03, .4); g.add(bip); o.bipod = bip;
+    B(.034, .016, .05, MAT.metal, 0, 0, 0, 0, bip);
+    o.bipodLegs = [-1, 1].map(sd => { const pv = new THREE.Group(); pv.position.set(sd * .013, -.008, 0); bip.add(pv); P_(new THREE.CylinderGeometry(.005, .006, .2, 6), MAT.metal, 0, -.1, 0, 0, pv); P_(new THREE.SphereGeometry(.01, 8, 6), MAT.rubber, 0, -.2, 0, 0, pv); return { pv, sd }; });
+    o.setBipod = k => { for (const L of o.bipodLegs) { L.pv.rotation.x = -Math.PI / 2 * (1 - k); L.pv.rotation.z = L.sd * .3 * k; } };
+    o.setBipod(0);
     X([[.05, -.02], [.125, -.02], [.125, -.072], [.05, -.072]], .03, MAT.polymer, .002, mag);
     o.magLocal.set(0, -.06, .088);
     o.fR = gripFrame([0, -.07, -.085], [0, -.3, 1], [1, 0, 0], .018);
@@ -1778,12 +2058,15 @@ function frameWrist(fr, gunPos, gunQ, out) { return out.copy(fr.Y).multiplyScala
 
 // ghillie suit: hundreds of frayed jute strips hung off the body
 const STRAND_GEO = (() => { const g = new THREE.PlaneGeometry(.036, 1, 1, 3); g.translate(0, -.5, 0); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, p.getY(i) * p.getY(i) * .18); g.computeVertexNormals(); return g; })();
-let GHILLIE_MATS = [];
+let GHILLIE_MATS = [], GHILLIE_FRINGE = null;
+const shag = limb => { const f = new THREE.Mesh(limb.geometry, GHILLIE_FRINGE); f.scale.set(1.5, 1, 1.5); f.userData.dyn = true; limb.add(f); };
 function buildGhillie() {
   const c = mkCanvas(32, 128), x = c.getContext('2d');
   x.clearRect(0, 0, 32, 128);
   for (let i = 0; i < 26; i++) { const fx = rand(2, 30), len = rand(70, 128); x.strokeStyle = `rgba(255,255,255,${rand(.6, 1)})`; x.lineWidth = rand(1, 3); x.beginPath(); x.moveTo(fx, 0); x.quadraticCurveTo(fx + rand(-4, 4), len / 2, fx + rand(-6, 6), len); x.stroke(); }
   const t = new THREE.CanvasTexture(c);
+  const ft = t.clone(); ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(7, 1); ft.needsUpdate = true;
+  GHILLIE_FRINGE = new THREE.MeshStandardMaterial({ color: 0x77704c, map: ft, alphaTest: .4, side: THREE.DoubleSide, roughness: 1 });
   GHILLIE_MATS = [0x6b6a45, 0x55502f, 0x7c6d48, 0x3f4a2a, 0x8a7b55].map(col => new THREE.MeshStandardMaterial({ color: col, map: t, alphaTest: .4, side: THREE.DoubleSide, roughness: 1 }));
 }
 // hang strips from points on an ellipse around a body part: [y range, radius x/z, count, length range, keep-out arc around the face]
@@ -1930,6 +2213,7 @@ function makeSoldier(team, kitKey) {
   const limb = (geo, mat) => { const m = new THREE.Mesh(geo, mat); m.castShadow = true; m.userData.dyn = true; spine.add(m); return m; };
   const upL = limb(UPPER_GEO, sleeve), foL = limb(FORE_GEO, sleeve), upR = limb(UPPER_GEO, sleeve), foR = limb(FORE_GEO, sleeve);
   for (const u of [upL, upR]) { const band = new THREE.Mesh(new THREE.CylinderGeometry(1.12, 1.12, .18, 12), T.tape); band.position.y = .3; u.add(band); }
+  if (ghillie) for (const l of [upL, foL, upR, foR]) shag(l);
   const elL = limb(Sp(.047, 10, 8), sleeve), elR = limb(Sp(.047, 10, 8), sleeve);
   const handL = makeHand(T.glove, true), handR = makeHand(T.glove, false); spine.add(handL, handR);
   const spec = LOADOUTS[BOT_KITS[kitKey].gun];
@@ -1946,8 +2230,9 @@ function makeSoldier(team, kitKey) {
 
 /* ================= units ================= */
 let units = [], player = null;
-const height = u => 1.78 - .53 * u.crouch;
-const eyeY = u => 1.64 - .54 * u.crouch;
+const height = u => lerp(1.78 - .53 * u.crouch, .45, u.proneK || 0);
+const eyeY = u => lerp(1.64 - .54 * u.crouch, .4, u.proneK || 0);
+const kitFor = l => BOT_KITS[l] && l !== 'pistol' ? l : l === 'shotgun' ? 'cqb' : 'aeg';
 function makeUnit(team, name, isPlayer, kitKey) {
   kitKey = kitKey || 'aeg';
   const u = { team, name, isPlayer, idx: units.length, kitKey, kit: BOT_KITS[kitKey], ghillie: !isPlayer && kitKey === 'sniper', x: 0, y: 0, z: 0, vx: 0, vz: 0, ang: 0, crouch: 0, alive: true, leanX: 0, leanZ: 0, rig: isPlayer ? null : makeSoldier(team, kitKey) };
@@ -1969,7 +2254,7 @@ const MAXBB = 1600, MAXLITTER = 4000;
 const bbs = []; for (let i = 0; i < MAXBB; i++) bbs.push({ on: false });
 const bbMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false }), MAXBB);
 bbMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); bbMesh.frustumCulled = false;
-const C_TRACER = new THREE.Color(1.2, 4.5, .8), C_WHITE = new THREE.Color(1.6, 1.6, 1.5), C_ENEMY = new THREE.Color(1.2, 1.15, 1.05);
+const C_RANGE = new THREE.Color(5, 3.6, .35), C_TRACER = new THREE.Color(1.2, 4.5, .8), C_WHITE = new THREE.Color(1.6, 1.6, 1.5), C_ENEMY = new THREE.Color(1.2, 1.15, 1.05);
 for (let i = 0; i < MAXBB; i++) bbMesh.setColorAt(i, C_WHITE);
 bbMesh.count = 0; scene.add(bbMesh);
 const litter = new THREE.InstancedMesh(new THREE.SphereGeometry(.0035, 6, 4), new THREE.MeshStandardMaterial({ color: 0xf4f2ea, roughness: .3 }), MAXLITTER);
@@ -2149,6 +2434,8 @@ function adsPose(E, dist, roll) {
 function buildViewmodel(spec, opticKind) {
   const root = new THREE.Group(), holder = new THREE.Group(); root.add(holder); holder.rotation.order = 'YXZ';
   const model = buildGunModel(spec.model, opticKind, true);
+  model.mag2 = model.mag.clone(); model.mag2.visible = false; model.g.add(model.mag2);
+  if (model.shell) { model.shell2 = model.shell.clone(); model.shell2.visible = false; model.g.add(model.shell2); }
   model.g.rotation.y = Math.PI; holder.add(model.g);
   const sY = model.sightY;
   const adsMain = adsPose(new V3(0, sY, model.eyeZ), model.eyeDist, 0);
@@ -2158,6 +2445,7 @@ function buildViewmodel(spec, opticKind) {
   const mk = (geo, mat) => { const m = new THREE.Mesh(geo, mat); root.add(m); return m; };
   const arms = { upL: mk(UPPER_GEO, sleeve), foL: mk(FORE_GEO, sleeve), upR: mk(UPPER_GEO, sleeve), foR: mk(FORE_GEO, sleeve), hL: makeHand(T0.glove, true), hR: makeHand(T0.glove, false) };
   root.add(arms.hL, arms.hR);
+  if (spec.key === 'sniper' && GHILLIE_FRINGE) for (const l of [arms.upL, arms.foL, arms.upR, arms.foR]) shag(l);
   for (const u of [arms.foL, arms.foR]) { const band = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, .1, 12), T0.glove); band.position.y = .95; u.add(band); }
   const ub = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 1.08, .2, 12), T0.tape); ub.position.y = .6; arms.upL.add(ub);
   root.visible = false; wScene.add(root);
@@ -2182,79 +2470,111 @@ function pathAt(keys, p, out) {
 // which grip a timed key belongs to, so the hand turns to match ('L' support grip, 'M' magazine/shell, null = free)
 function gripAt(keys, p) { let k = keys[0]; for (const q of keys) if (q[0] <= p) k = q; return k[2]; }
 const _wl = new V3(), _wb = new V3(), _wu = new V3(), _tv = new V3(), _gp = new V3(), _gqw = new THREE.Quaternion(), _hq = new THREE.Quaternion(), _fq2 = new THREE.Quaternion();
-const _vsL = new V3(), _pouch = new V3(-.05, -.5, -.16), _dump = new V3(-.24, -.62, .02);
+const _inspect = new V3(-.06, -.1, -.33), _vsL = new V3(), _pocket = new V3(-.13, -.44, -.12), _pouch = new V3(-.05, -.5, -.16), _dump = new V3(-.24, -.62, .02);
 function updateVMArms() {
   const m = vm.model, a = vm.arms;
-  const rp = pl.reloading > 0 ? 1 - pl.reloading / pl.reloadT : -1, empty = pl.reloadEmpty;
+  const rp = pl.reloading > 0 ? 1 - pl.reloading / pl.reloadT : -1, empty = pl.reloadEmpty, plan = rp >= 0 ? pl.rPlan : null;
   if (m.pump) m.pump.position.z = vm.boltA > 0 ? -Math.sin((1 - vm.boltA) * Math.PI) * .09 : 0;
-  // a GBB slide locks back on an empty mag and is released with the thumb after the new mag is in
-  if (m.slide) m.slide.position.z = (pl.reloading > 0 ? empty && rp < .9 : pl.ammo === 0) ? -.03 : -vm.kick * .035;
+  // a GBB slide locks back on an empty mag; it goes home off the slide release, or by slingshotting it with the off hand
+  if (m.slide) {
+    let z = -vm.kick * .035;
+    if (plan && plan.slide === 'sling') z = rp < .76 ? -.03 : rp < .8 ? lerp(-.03, -.05, seg(rp, .76, .8)) : rp < .81 ? -.05 : 0;
+    else if (plan && empty) z = rp < .86 ? -.03 : 0;
+    else if (!plan && pl.ammo === 0) z = -.03;
+    m.slide.position.z = z;
+  }
   if (m.ring) m.ring.rotation.z = (pl.zoom - gun.zoom[0]) * .45;
   if (m.magnifier) m.magnifier.rotation.z = vm.magA;
-  // the gunner lifts the feed tray cover to swap the box
-  if (m.cover) m.cover.rotation.x = rp >= 0 ? 1.15 * (ease(seg(rp, .04, .16)) - ease(seg(rp, .84, .94))) : 0;
+  // the gunner lifts the feed tray cover to lay in the new belt
+  if (m.cover) m.cover.rotation.x = plan && plan.cover ? 1.15 * (ease(seg(rp, .04, .16)) - ease(seg(rp, .84, .94))) : 0;
   vm.root.updateMatrixWorld(true);
   m.g.getWorldPosition(_gp); m.g.getWorldQuaternion(_gqw);
   frameWrist(m.fR, _gp, _gqw, _gr);
   const fLp = _w2; frameWrist(m.fL, _gp, _gqw, fLp); if (m.pump) fLp.addScaledVector(_tv.set(0, 0, 1).applyQuaternion(_gqw), m.pump.position.z);
   let lFrame = m.fL, lOnGrip = true;
-  m.mag.rotation.set(0, 0, 0);
-  const home = () => { m.mag.position.copy(m.magHome); m.mag.visible = true; };
   // wrist position for holding the magazine (or a shell) at a point given in gun space
   const magW = (pt, out) => { const f = m.fM; return out.copy(f.Y).multiplyScalar(-HAND_CY).addScaledVector(f.Z, -(f.r + HAND_Z)).add(pt).applyQuaternion(_gqw).add(_gp); };
-  if (m.shell) m.shell.visible = false;
-  if (rp >= 0 && gun.key === 'shotgun') {
-    // feeding shells one at a time from the side saddle into the loading port under the receiver
-    const el = rp * pl.reloadT, T = pl.reloadT, saddle = magW(_wl.copy(m.magLocal), new V3()), port = magW(_wb.copy(m.port), new V3()), portIn = magW(_wu.copy(m.port).add(_tv.set(0, .016, .02)), new V3());
-    let keys;
-    if (el < .25) keys = [[0, fLp.clone(), 'L'], [.25, saddle, 'M']];
-    else if (el > T - .3) keys = [[T - .3, saddle, 'M'], [T, fLp.clone(), 'L']];
-    else { const c = Math.floor((el - .25) / .5), t0 = .25 + c * .5; keys = [[t0, saddle, 'M'], [t0 + .17, port, 'M'], [t0 + .3, portIn, 'M'], [t0 + .36, port, 'M'], [t0 + .5, saddle, 'M']]; const u = (el - t0) / .5; if (u > .04 && u < .62 && m.shell) { m.shell.visible = true; } }
-    pathAt(keys, el, _gl); lFrame = gripAt(keys, el) === 'L' ? m.fL : m.fM; lOnGrip = gripAt(keys, el) === 'L';
-    if (m.shell && m.shell.visible) { m.g.worldToLocal(m.shell.position.copy(_gl).addScaledVector(_tv.copy(m.fM.Y).applyQuaternion(_gqw), HAND_CY).addScaledVector(_wb.copy(m.fM.Z).applyQuaternion(_gqw), m.fM.r + HAND_Z)); m.shell.rotation.set(.3, 0, 0); }
-    home();
-  } else if (rp >= 0) {
-    const well = magW(_wl.copy(m.magLocal), new V3()), below = magW(_wb.copy(m.magLocal).add(_tv.set(0, -.08, .012)), new V3()), seated = magW(_wu.copy(m.magLocal).add(_tv.set(0, .007, 0)), new V3());
-    const grip = fLp.clone();
-    // emergency reload: the empty mag drops free while the support hand goes straight to a fresh one.
-    // tactical reload: the partial mag is stripped and stowed in the dump pouch before the fresh one goes in.
-    const keys = empty
-      ? [[0, grip, 'L'], [.12, _pouch], [.32, _pouch], [.48, below, 'M'], [.6, well, 'M'], [.64, seated, 'M'], [.69, well, 'M'], [.86, grip, 'L']]
-      : [[0, grip, 'L'], [.12, well, 'M'], [.2, below, 'M'], [.34, _dump], [.42, _dump], [.52, _pouch], [.6, _pouch], [.72, below, 'M'], [.8, well, 'M'], [.83, seated, 'M'], [.87, well, 'M'], [.97, grip, 'L']];
-    pathAt(keys, rp, _gl);
-    const gk = gripAt(keys, rp); lFrame = gk === 'L' ? m.fL : gk === 'M' ? m.fM : null; lOnGrip = gk === 'L';
-    // the magazine rides in the palm while it is in the hand
-    const attach = tilt => { const local = m.g.worldToLocal(_tv.copy(_gl).addScaledVector(_wb.copy(m.fM.Y).applyQuaternion(_gqw), HAND_CY).addScaledVector(_wu.copy(m.fM.Z).applyQuaternion(_gqw), m.fM.r + HAND_Z)); m.mag.position.copy(local.sub(m.magLocal).add(m.magHome)); m.mag.rotation.x = tilt; m.mag.visible = true; };
-    if (empty) {
-      if (rp < .07) home();
-      else if (rp < .32) { const tt = (rp - .07) * pl.reloadT; home(); m.mag.position.y -= 4.9 * tt * tt; m.mag.position.z += .15 * tt; m.mag.rotation.x = tt * 2.5; m.mag.rotation.z = tt * 1.2; }
-      else if (rp < .64) attach(.32 * (1 - seg(rp, .48, .6)));
-      else home();
-    } else {
-      if (rp < .12) home();
-      else if (rp < .42) attach(.15 * seg(rp, .12, .2));
-      else if (rp < .6) m.mag.visible = false;
-      else if (rp < .83) attach(.32 * (1 - seg(rp, .72, .8)));
-      else home();
+  const act = ACT[m.kind] || {};
+  const point = name => {
+    switch (name) {
+      case 'grip': return fLp.clone();
+      case 'well': case 'saddle': return magW(m.magLocal, new V3());
+      case 'below': return magW(_tv.copy(m.magLocal).add(_wl.set(0, -.08, .012)), new V3());
+      case 'seated': return magW(_tv.copy(m.magLocal).add(_wl.set(0, .007, 0)), new V3());
+      case 'pouch': return _pouch.clone();
+      case 'dump': return _dump.clone();
+      case 'pocket': return _pocket.clone();
+      case 'knock0': return magW(_tv.copy(m.magLocal).add(_wl.set(0, -.1, -.1)), new V3());
+      case 'knock1': return magW(_tv.copy(m.magLocal).add(_wl.set(0, -.07, .06)), new V3());
+      case 'rock': return magW(_tv.copy(m.magLocal).add(_wl.set(0, -.035, .035)), new V3());
+      case 'inspect': return _inspect.clone();
+      case 'port': return magW(m.port, new V3());
+      case 'portIn': return magW(_tv.copy(m.port).add(_wl.set(0, .016, .02)), new V3());
+      case 'eport': return magW(EPORT, new V3());
+      case 'eportIn': return magW(EPORT_IN, new V3());
+      default: return act[name] ? frameWrist(act[name], _gp, _gqw, new V3()) : fLp.clone();
     }
+  };
+  const frameOf = tag => tag === 'L' ? m.fL : tag === 'M' ? m.fM : tag ? act[tag] || null : null;
+  // a magazine riding in the palm; off slides it beside the first one when the hand holds two
+  const palm = () => _wu.copy(_gl).addScaledVector(_wb.copy(m.fM.Y).applyQuaternion(_gqw), HAND_CY).addScaledVector(_tv.copy(m.fM.Z).applyQuaternion(_gqw), m.fM.r + HAND_Z);
+  const magDo = (obj, list, def) => {
+    if (!obj) return;
+    obj.rotation.set(0, 0, 0);
+    let st = null; if (plan) for (const s of list || []) if (rp >= s[0] && rp < s[1]) { st = s; break; }
+    const kind = st ? st[2] : def;
+    if (kind === 'hide') { obj.visible = false; return; }
+    obj.visible = true; obj.position.copy(m.magHome);
+    if (kind === 'fling') { const tt = (rp - st[0]) * pl.reloadT; obj.position.z += 1.15 * tt; obj.position.y += .5 * tt - 4.9 * tt * tt; obj.rotation.x = -tt * 7; obj.rotation.z = tt * 2.2; }
+    else if (kind === 'drop') { const tt = (rp - st[0]) * pl.reloadT; obj.position.y -= 4.9 * tt * tt; obj.position.z += .15 * tt; obj.rotation.x = tt * 2.5; obj.rotation.z = tt * 1.2; }
+    else if (kind === 'hand') {
+      const u = (rp - st[0]) / (st[1] - st[0]);
+      obj.position.copy(m.g.worldToLocal(palm())).sub(m.magLocal).add(m.magHome);
+      obj.position.x += lerp(st[5] || 0, st[6] || 0, u) * .048; obj.rotation.x = lerp(st[3], st[4], u);
+    }
+  };
+  if (plan) {
+    const keys = plan.keys.map(k => [k[0], point(k[1]), k[2]]);
+    pathAt(keys, rp, _gl);
+    const gk = gripAt(keys, rp); lFrame = frameOf(gk); lOnGrip = gk === 'L';
   } else {
-    home(); _gl.copy(fLp);
+    _gl.copy(fLp);
+    const ck = pl.crawlK || 0, bk = pl.bipodK || 0;
+    if (ck > .02) { _gl.lerp(magW(m.magLocal, _wb), ck); if (ck > .5) { lFrame = m.fM; lOnGrip = false; } }
+    if (m.bipod && bk > 0 && bk < 1) { const w = Math.min(1, Math.sin(Math.PI * bk) * 2.2); m.bipod.getWorldPosition(_wl).addScaledVector(_tv.set(0, -1, 0), .06 + .08 * bk); _gl.lerp(_wl, w); if (w > .5) { lFrame = null; lOnGrip = false; } }
     if (m.magnifier && pl.flipT > 0) {
       const f = 1 - pl.flipT / .5, w = f < .35 ? ease(f / .35) : f < .6 ? 1 : 1 - ease((f - .6) / .4);
-      _gl.lerp(m.magnifier.children[0].localToWorld(_wl.set(-.024, 0, .02)).addScaledVector(_tv.set(0, -1, 0), .06), w); if (w > .5) lFrame = null;
+      _gl.lerp(m.magnifier.children[0].localToWorld(_wl.set(-.024, 0, .02)).addScaledVector(_tv.set(0, -1, 0), .06), w); if (w > .5) { lFrame = null; lOnGrip = false; }
     }
-    if (m.ring && pl.ringT > 0) { const w = Math.min(1, Math.sin(clamp(pl.ringT / .45, 0, 1) * Math.PI) * 1.6); _gl.lerp(m.g.localToWorld(_wl.set(.03, m.sightY - .05, -.11)), w); if (w > .5) lFrame = null; }
+    if (m.ring && pl.ringT > 0) { const w = Math.min(1, Math.sin(clamp(pl.ringT / .45, 0, 1) * Math.PI) * 1.6); _gl.lerp(m.g.localToWorld(_wl.set(.03, m.sightY - .05, -.11)), w); if (w > .5) { lFrame = null; lOnGrip = false; } }
   }
+  magDo(m.mag, plan && plan.mag, 'home'); magDo(m.mag2, plan && plan.mag2, 'hide');
+  // shotgun shells pinched in the fingers on their way to the tube or the port
+  if (m.shell) {
+    let n = 0; if (plan && plan.shell) for (const s of plan.shell) if (rp >= s[0] && rp < s[1]) n = s[2];
+    for (const [sh, i] of [[m.shell, 0], [m.shell2, 1]]) {
+      if (!sh) continue; sh.visible = n > i;
+      if (sh.visible) { m.g.worldToLocal(sh.position.copy(palm())); sh.position.x += i * .021; sh.rotation.set(.3, 0, 0); }
+    }
+  }
+  // bolt: cycled after a shot or a reload, or held open through a reload by the right hand
+  let boltHand = 0;
   if (m.bolt) {
     const b = vm.boltA, ph = 1 - b;
     let lift = 0, slide = 0;
-    if (b > 0) { if (ph < .25) lift = ph / .25; else if (ph < .75) { lift = 1; slide = Math.sin((ph - .25) / .5 * Math.PI); } else lift = 1 - (ph - .75) / .25; }
+    if (plan && plan.bolt) {
+      lift = ease(seg(rp, .03, .08)) - ease(seg(rp, .88, .93)); slide = ease(seg(rp, .08, .15)) - ease(seg(rp, .82, .88));
+      boltHand = Math.min(1, 1.6 * (rp < .5 ? Math.sin(Math.PI * seg(rp, .01, .19)) : Math.sin(Math.PI * seg(rp, .79, .96))));
+    } else if (b > 0) {
+      if (ph < .25) lift = ph / .25; else if (ph < .75) { lift = 1; slide = Math.sin((ph - .25) / .5 * Math.PI); } else lift = 1 - (ph - .75) / .25;
+      if (ph > .08 && ph < .92) boltHand = Math.min(1, Math.sin(ph * Math.PI) * 2);
+    }
     m.bolt.rotation.z = lift * 1.2; m.bolt.position.z = -.12 - slide * .08;
-    if (b > 0 && ph > .08 && ph < .92) { const k = m.g.localToWorld(_w1.set(.05, .02 + lift * .02, -.17 - slide * .08)); _gr.lerp(k, Math.min(1, Math.sin(ph * Math.PI) * 2)); }
+    if (boltHand > 0) _gr.lerp(m.g.localToWorld(_w1.set(.05, .02 + lift * .02, -.17 - slide * .08)), boltHand);
   }
   ik(VM_SHOULDER_R, _gr, .3, .29, POLE_R, vm.E, vm.H); placeLimb(a.upR, VM_SHOULDER_R, vm.E, .058); placeLimb(a.foR, vm.E, vm.H, .049);
   a.hR.position.copy(vm.H); frameQuat(m.fR, _gqw, a.hR.quaternion);
-  if (m.bolt && vm.boltA > 0) a.hR.quaternion.slerp(a.foR.quaternion, Math.min(1, Math.sin((1 - vm.boltA) * Math.PI) * 2));
+  if (boltHand > 0) a.hR.quaternion.slerp(a.foR.quaternion, boltHand);
   if (lOnGrip && lFrame === m.fL) reachGrip(VM_SHOULDER_L, _vsL, _gl, lFrame, _gqw, .585); else _vsL.copy(VM_SHOULDER_L);
   ik(_vsL, _gl, .3, .29, POLE_L, vm.E, vm.H); placeLimb(a.upL, _vsL, vm.E, .058); placeLimb(a.foL, vm.E, vm.H, .049);
   a.hL.position.copy(vm.H);
@@ -2262,7 +2582,7 @@ function updateVMArms() {
   _hq.copy(a.foL.quaternion);
   if (lFrame) { frameQuat(lFrame, _gqw, _fq2); _hq.slerp(_fq2, .85); }
   a.hL.quaternion.slerp(_hq, vm.handInit ? .35 : 1); vm.handInit = true;
-  setGrip(a.hR, m.bolt && vm.boltA > 0 ? .009 : m.fR.r);
+  setGrip(a.hR, boltHand > .3 ? .009 : m.fR.r);
   setGrip(a.hL, lFrame ? lFrame.r : .02);
 }
 
@@ -2285,6 +2605,7 @@ function loadSlot(i) {
 }
 function saveSlot() { const s = slots[slot]; s.ammo = pl.ammo; s.mags = pl.mags; s.zoom = pl.zoomT; s.auto = pl.auto; s.optic = optic; }
 function equip(i) {
+  if (pl.proneK > 0 || pl.ladder) return;
   if (i === slot || !player || !player.alive || !playing() || pl.swapT > 0) return;
   saveSlot(); pl.reloading = 0; motorOn(false); loadSlot(i);
   pl.swapT = .45; pl.ads = 0; sndClick(1500, .3); updateAmmo();
@@ -2303,12 +2624,12 @@ function setupMatch() {
     // everyone builds units in the host's roster order, so a unit's index means the same thing on every machine
     for (const r of mm.roster) {
       if (r.pid === net.id) { player = makeUnit(r.team, 'You', true); player.pid = r.pid; continue; }
-      const u = makeUnit(r.team, r.name, false, r.kind === 'b' ? r.kit : 'aeg');
+      const u = makeUnit(r.team, r.name, false, BOT_KITS[r.kit] ? r.kit : 'aeg');
       u.pid = r.pid; u.remote = r.kind === 'h'; u.puppet = r.kind === 'b' && !net.host;
     }
-  } else player = makeUnit(0, 'You', true);
+  } else player = makeUnit(0, 'You', true, kitFor(settings.loadout));
   player.ghillie = settings.loadout === 'sniper';
-  const n = +settings.enemies;
+  const n = settings.mode === 'duel' ? 1 : +settings.enemies;
   if (netGame && me) {} else if (mm && mm.red) { for (const b of mm.blue) makeUnit(0, b.name, false, b.kit); for (const b of mm.red) makeUnit(1, b.name, false, b.kit); }
   else if (curMap === 'range') {}
   else {
@@ -2327,7 +2648,7 @@ function startRound() {
   for (const b of bbs) b.on = false;
   for (const s of slots) { s.ammo = s.spec.mag; s.mags = []; for (let i = 0; i < s.spec.mags - 1; i++) s.mags.push(s.spec.mag); s.zoom = s.spec.zoom0; s.auto = s.spec.auto; }
   loadSlot(0);
-  Object.assign(pl, { yaw: player.team ? Math.PI / 2 : -Math.PI / 2, pitch: 0, reloading: 0, cd: 0, ads: 0, adsToggle: false, stamina: 1, breath: 1, lean: 0, gasp: 0, recoilP: 0, swapT: 0, alt: false, altK: 0, flipT: 0, ringT: 0, rk: 0, reloadT: 1, reloadEmpty: false, trav: null, eyeDip: 0, travRoll: 0, travK: 0, air: false });
+  Object.assign(pl, { yaw: player.team ? Math.PI / 2 : -Math.PI / 2, pitch: 0, reloading: 0, cd: 0, ads: 0, adsToggle: false, stamina: 1, breath: 1, lean: 0, gasp: 0, recoilP: 0, swapT: 0, alt: false, altK: 0, flipT: 0, ringT: 0, rk: 0, reloadT: 1, reloadEmpty: false, trav: null, eyeDip: 0, travRoll: 0, travK: 0, air: false, ladder: null, proneWant: false, proneK: 0, bipodK: 0, crawlK: 0 });
   for (const t of teamIntel) t.t = -99;
   game.state = 'countdown'; game.cdT = 3.2; game.roundT = ROUND_TIME;
   $('#hud').classList.toggle('range', RANGE.on && !netGame); $('#rangePanel').hidden = !(RANGE.on && !netGame);
@@ -2373,11 +2694,11 @@ function buildRoster() {
 function updateRoster() { for (const u of units) u.pip && u.pip.classList.toggle('out', !u.alive); }
 function updateAmmo() {
   $('#gunName').textContent = `${slot ? 'Sidearm' : 'Primary'} · ${gun.name} · ${sightName()}`;
-  $('#modeLbl').textContent = gun.auto ? (pl.auto ? 'Full auto' : 'Semi') : gun.cycle === 'bolt' ? 'Bolt' : gun.cycle === 'pump' ? 'Pump' : 'Semi';
+  $('#modeLbl').textContent = (gun.auto ? (pl.auto ? 'Full auto' : 'Semi') : gun.cycle === 'bolt' ? 'Bolt' : gun.cycle === 'pump' ? 'Pump' : 'Semi') + (hopOf() ? ` · Hop ${hopOf() > 0 ? '+' : ''}${hopOf()}` : '');
   $('#mag').textContent = pl.ammo;
   const m = $('#mags'); m.innerHTML = '';
   for (const c of pl.mags) { const i = document.createElement('i'), b = document.createElement('b'); b.style.height = (c / gun.mag * 100) + '%'; i.append(b); m.append(i); }
-  $('#ammoHint').textContent = pl.reloading > 0 ? 'Reloading' : pl.ammo === 0 ? (pl.mags.some(c => c > 0) ? 'Empty. Press R' : 'Out of BBs') : pl.ammo < gun.mag * .15 ? 'Low' : '';
+  $('#ammoHint').textContent = pl.reloading > 0 ? (pl.rPlan ? pl.rPlan.name : 'Reloading') : pl.ammo === 0 ? (pl.mags.some(c => c > 0) ? 'Empty. Press R' : 'Out of BBs') : pl.ammo < gun.mag * .15 ? 'Low' : '';
 }
 let hitmarkT = 0;
 
@@ -2445,6 +2766,18 @@ function botShoot(b) {
   sndShot(b.x, b.z, false, G.snd); hearShot(b);
   b.flinch = Math.max(b.flinch, b.weapon ? .2 : .12);
 }
+// hop-up: the rubber that puts backspin on the BB. Turn it up and BBs climb, down and they drop sooner.
+const hopOf = () => (slots[slot] && slots[slot].hop) || 0;
+let _hopSpec = null, _hopKey = '';
+function hopSpec() {
+  const h = hopOf(); if (!h) return gun;
+  const key = gun.key + h; if (_hopKey !== key) { _hopKey = key; _hopSpec = Object.assign(Object.create(gun), { hopR: gun.hopR * (1 + h * .035) }); }
+  return _hopSpec;
+}
+function adjustHop(d) {
+  const s = slots[slot]; if (!s || !player || !player.alive) return;
+  s.hop = clamp((s.hop || 0) + d, -6, 6); sndClick(d > 0 ? 2800 : 2200, .25); updateAmmo();
+}
 function playerShoot() {
   camera.getWorldDirection(_v);
   const spread = (pl.ads > .6 ? gun.ads : gun.hip) * (1 + (1 - pl.stamina) * .6) + Math.hypot(player.vx, player.vz) * .003 * (pl.ads > .6 ? .4 : 1) + (pl.air ? .03 : 0);
@@ -2457,37 +2790,173 @@ function playerShoot() {
     _d.set(o.x + _v.x * 25 - ox, o.y + _v.y * 25 - oy, o.z + _v.z * 25 - oz).normalize();
     const a = Math.random() * TAU, rr = Math.sqrt(Math.random()) * (spread + (gun.pelSpread || 0));
     _d.addScaledVector(_r, Math.cos(a) * rr).addScaledVector(_u, Math.sin(a) * rr).normalize();
-    spawnBB(player, gun, ox, oy, oz, _d.x, _d.y, _d.z, !!gun.tracer);
+    spawnBB(player, hopSpec(), ox, oy, oz, _d.x, _d.y, _d.z, !!gun.tracer);
     dirs.push([_d.x, _d.y, _d.z]);
   }
   netShot(player, gun, [ox, oy, oz], dirs, !!gun.tracer);
   pl.ammo--; game.stats.fired += n;
-  pl.recoilP += gun.recoil * rand(.7, 1.1); pl.yaw += gun.recoil * rand(-.45, .45);
+  pl.recoilP += gun.recoil * rand(.7, 1.1); pl.yaw += gun.recoil * rand(-.45, .45); pl.vib = gun.vib;
+  if (gun.gas) puff(ox + _v.x * .3, oy + _v.y * .3, oz + _v.z * .3, 0xf2f4f6, gun.key === 'shotgun' ? .07 : .035, .35);
   vm.kick = 1;
   sndShot(0, 0, true, gun.snd); hearShot(player);
   if (gun.cycle === 'bolt') { vm.boltA = 1; setTimeout(() => sndClick(2600, .3), 250); setTimeout(() => sndClick(2000, .3), 650); }
   if (gun.cycle === 'pump') { vm.boltA = 1; setTimeout(() => sndClick(1300, .4), 150); setTimeout(() => sndClick(1700, .4), 360); }
   updateAmmo();
 }
+// ---- reload techniques ----
+// Each reload follows a plan: a timed path for the support hand through named points on the gun and kit, what each
+// magazine is doing at each moment, extra actions (bolt, slide, feed cover) and the sounds. Every time you reload one
+// of the techniques real shooters use with that weapon is picked, so it never looks the same twice in a row.
+// Hand-action spots on each gun (gun space: +z forward, +y up, +x the gun's left side)
+const ACT = {
+  ar: {
+    catch: gripFrame([.03, -.012, .045], [0, 0, 1], [-1, 0, 0], .008),     // bolt catch, slapped with the palm
+    charge: gripFrame([0, .08, -.128], [0, -1, 0], [0, 0, -1], .008)       // charging handle: fingers hooked round the T from above
+  },
+  cqb: { cock: gripFrame([.034, .045, .17], [0, 0, 1], [-1, 0, 0], .01) },  // cocking lever on the front tube
+  pistol: { slide: gripFrame([0, .03, -.068], [-1, 0, 0], [0, 0, 1], .014) },   // rear of the slide pinched from behind
+  lmg: {
+    lid: gripFrame([0, .1, -.07], [-1, 0, 0], [0, -1, 0], .01),
+    lidUp: gripFrame([0, .31, .07], [0, 1, 0], [0, 0, 1], .01),
+    tray: gripFrame([.035, .09, .1], [-1, 0, 0], [0, -1, 0], .01),
+    tray2: gripFrame([-.035, .09, .1], [-1, 0, 0], [0, -1, 0], .01)
+  },
+  sniper: {}, shotgun: {}
+};
+ACT.aeg = ACT.dmr = ACT.ar; ACT.mpistol = ACT.pistol;
+// a frame moved along the gun, for the "pulled back" end of a charging stroke
+const backOf = (f, dz, dy) => ({ p: f.p.clone().add(new V3(0, dy || 0, dz)), Y: f.Y, Z: f.Z, r: f.r });
+for (const k of ['ar', 'cqb', 'pistol']) for (const [n, f] of Object.entries(ACT[k])) ACT[k][n + 'Back'] = backOf(f, n === 'slide' ? -.045 : n === 'cock' ? -.07 : -.075, n === 'cock' ? .012 : 0);
+ACT.ar.chargeHalf = backOf(ACT.ar.charge, -.03);
+const EPORT = new V3(-.05, .07, .05), EPORT_IN = new V3(-.022, .035, .05);
+const RLD_EV = {
+  release: () => sndClick(2600, .3), drop: () => sndMagDrop(), rustle: () => sndRustle(.22),
+  seat: () => { sndClick(1300, .55); vm.seatK = 1; }, tug: () => { sndClick(1900, .2); vm.seatK = -.6; },
+  slap: () => { sndClick(1050, .65); vm.seatK = .8; }, charge: () => sndClick(2300, .45), chargeRel: () => { sndClick(1500, .6); vm.seatK = .5; },
+  slide: () => { sndClick(2400, .55); vm.seatK = .4; }, cover: () => sndClick(1100, .4), coverShut: () => { sndClick(900, .55); vm.seatK = .5; },
+  cock: () => sndClick(2000, .45), bolt1: () => sndClick(2600, .3), bolt2: () => sndClick(2000, .35),
+  knock: () => { sndClick(850, .6); vm.seatK = -.5; setTimeout(sndMagDrop, 320); },
+  peek: () => sndClick(3200, .15), belt: () => { sndRustle(.3); setTimeout(() => sndClick(2600, .25), 120); },
+  load: () => { const k = pl.mags.findIndex(c => c > 0); if (k < 0) return; pl.mags[k]--; if (!pl.mags[k]) pl.mags.splice(k, 1); pl.ammo++; sndClick(1500, .35); updateAmmo(); },
+  pump: () => { if (pl.rPlan) pl.rPlan.pumped = true; vm.boltA = 1; sndClick(1300, .4); setTimeout(() => sndClick(1700, .4), 180); }
+};
+// emergency reload start: the empty mag is dropped while the hand goes straight to a fresh one
+const DROP_KEYS = [[0, 'grip', 'L'], [.12, 'pouch'], [.3, 'pouch'], [.46, 'below', 'M'], [.58, 'well', 'M'], [.62, 'seated', 'M'], [.67, 'well', 'M']];
+const DROP_MAG = [[.07, .3, 'drop'], [.3, .62, 'hand', .32, 0]];
+const DROP_EV = [[.06, 'release'], [.2, 'drop'], [.3, 'rustle'], [.62, 'seat'], [.67, 'tug']];
+const RELOADS = {
+  // --- empty ---
+  speed: { name: 'Speed reload', T: .86, keys: [...DROP_KEYS, [.84, 'grip', 'L']], mag: DROP_MAG, ev: DROP_EV },
+  catch: { name: 'Speed reload, bolt catch', T: .95, keys: [...DROP_KEYS, [.74, 'catch', 'catch'], [.79, 'catch', 'catch'], [.91, 'grip', 'L']], mag: DROP_MAG, ev: [...DROP_EV, [.77, 'slap']] },
+  charge: { name: 'Speed reload, charging handle', T: 1.02, keys: [...DROP_KEYS, [.73, 'charge', 'charge'], [.79, 'chargeBack', 'charge'], [.83, 'chargeBack'], [.94, 'grip', 'L']], mag: DROP_MAG, ev: [...DROP_EV, [.78, 'charge'], [.82, 'chargeRel']] },
+  thumb: { name: 'Speed reload, slide release', T: .9, slide: 'thumb', keys: [...DROP_KEYS, [.84, 'grip', 'L']], mag: DROP_MAG, ev: [...DROP_EV, [.86, 'slide']] },
+  sling: { name: 'Speed reload, slingshot', T: 1, slide: 'sling', keys: [...DROP_KEYS, [.72, 'slide', 'slide'], [.78, 'slideBack', 'slide'], [.81, 'slideBack'], [.93, 'grip', 'L']], mag: DROP_MAG, ev: [...DROP_EV, [.81, 'slide']] },
+  belt: { name: 'Box swap, cover open', T: 1.05, cover: true, keys: [...DROP_KEYS, [.84, 'grip', 'L']], mag: DROP_MAG, ev: [...DROP_EV, [.08, 'cover'], [.92, 'coverShut']] },
+  boltAfter: { name: 'Mag change, then work the bolt', T: .9, after: 'bolt', keys: [...DROP_KEYS, [.84, 'grip', 'L']], mag: DROP_MAG, ev: DROP_EV },
+  // HK slap: lock the cocking lever back, change the mag, slap the lever down to chamber
+  hkslap: { name: 'HK slap', T: 1.05,
+    keys: [[0, 'grip', 'L'], [.1, 'cock', 'cock'], [.16, 'cockBack', 'cock'], [.2, 'cockBack', 'cock'], [.32, 'pouch'], [.42, 'pouch'], [.54, 'below', 'M'], [.62, 'well', 'M'], [.66, 'seated', 'M'], [.7, 'well', 'M'], [.78, 'cockBack', 'cock'], [.83, 'cock', 'cock'], [.95, 'grip', 'L']],
+    mag: [[.21, .42, 'drop'], [.42, .66, 'hand', .32, 0]], ev: [[.16, 'cock'], [.21, 'drop'], [.38, 'rustle'], [.66, 'seat'], [.7, 'tug'], [.83, 'slap']] },
+  // bolt gun: open the bolt first, change the mag, then close it to chamber
+  boltFirst: { name: 'Bolt open, mag change', T: 1.05, bolt: true,
+    keys: [[0, 'grip', 'L'], [.18, 'grip', 'L'], [.36, 'pouch'], [.5, 'pouch'], [.64, 'below', 'M'], [.72, 'well', 'M'], [.75, 'seated', 'M'], [.79, 'well', 'M'], [.92, 'grip', 'L']],
+    mag: [[.2, .45, 'drop'], [.5, .75, 'hand', .32, 0]], ev: [[.1, 'bolt1'], [.2, 'drop'], [.45, 'rustle'], [.75, 'seat'], [.79, 'tug'], [.86, 'bolt2']] },
+  // --- mag not empty ---
+  retain: { name: 'Tactical reload, retention', T: 1.08,
+    keys: [[0, 'grip', 'L'], [.12, 'well', 'M'], [.2, 'below', 'M'], [.34, 'dump'], [.42, 'dump'], [.52, 'pouch'], [.6, 'pouch'], [.72, 'below', 'M'], [.8, 'well', 'M'], [.83, 'seated', 'M'], [.87, 'well', 'M'], [.97, 'grip', 'L']],
+    mag: [[.12, .42, 'hand', 0, .15], [.42, .6, 'hide'], [.6, .83, 'hand', .32, 0]], ev: [[.1, 'release'], [.38, 'rustle'], [.56, 'rustle'], [.83, 'seat'], [.87, 'tug']] },
+  pocket: { name: 'Tactical reload, mag to pocket', T: 1.04,
+    keys: [[0, 'grip', 'L'], [.12, 'well', 'M'], [.2, 'below', 'M'], [.33, 'pocket'], [.41, 'pocket'], [.52, 'pouch'], [.6, 'pouch'], [.72, 'below', 'M'], [.8, 'well', 'M'], [.83, 'seated', 'M'], [.87, 'well', 'M'], [.97, 'grip', 'L']],
+    mag: [[.12, .41, 'hand', 0, .4], [.41, .6, 'hide'], [.6, .83, 'hand', .32, 0]], ev: [[.1, 'release'], [.37, 'rustle'], [.56, 'rustle'], [.83, 'seat'], [.87, 'tug']] },
+  // fast tac: fresh mag in hand first, strip the old one with the same hand, flip, insert, stow the old one
+  fasttac: { name: 'Fast tactical reload', T: 1,
+    keys: [[0, 'grip', 'L'], [.14, 'pouch'], [.26, 'pouch'], [.4, 'below', 'M'], [.48, 'well', 'M'], [.56, 'below', 'M'], [.62, 'well', 'M'], [.66, 'seated', 'M'], [.7, 'well', 'M'], [.82, 'dump'], [.88, 'dump'], [.98, 'grip', 'L']],
+    mag: [[.48, .56, 'hand', 0, 0, 0, 0], [.56, .62, 'hand', 0, .2, 0, 1], [.62, .86, 'hand', .2, .2, 1, 1], [.86, 1, 'hide']],
+    mag2: [[.26, .48, 'hand', .2, .1, 1, 1], [.48, .56, 'hand', .1, .1, 1, 1], [.56, .62, 'hand', .1, 0, 1, 0], [.62, 1, 'home']],
+    ev: [[.2, 'rustle'], [.49, 'release'], [.66, 'seat'], [.7, 'tug'], [.85, 'rustle']] }
+};
+// AEG: swing the fresh mag into the old one and knock it off forward, then seat the new mag
+RELOADS.knock = { name: 'Mag knock', T: .9,
+  keys: [[0, 'grip', 'L'], [.12, 'pouch'], [.26, 'pouch'], [.38, 'knock0', 'M'], [.46, 'knock1', 'M'], [.54, 'below', 'M'], [.62, 'well', 'M'], [.65, 'seated', 'M'], [.7, 'well', 'M'], [.85, 'grip', 'L']],
+  mag: [[.44, .8, 'fling'], [.8, 1, 'hide']],
+  mag2: [[.26, .54, 'hand', .22, .22], [.54, .65, 'hand', .22, 0], [.65, 1, 'home']],
+  ev: [[.2, 'rustle'], [.44, 'knock'], [.65, 'seat'], [.7, 'tug']] };
+// DMR: pull the mag and turn it up to see how many are left, stow it, seat a fresh one, then press-check the chamber
+RELOADS.inspect = { name: 'Mag check, then press check', T: 1.18,
+  keys: [[0, 'grip', 'L'], [.1, 'well', 'M'], [.18, 'below', 'M'], [.3, 'inspect'], [.4, 'inspect'], [.5, 'dump'], [.56, 'dump'], [.64, 'pouch'], [.7, 'pouch'], [.78, 'below', 'M'], [.84, 'well', 'M'], [.865, 'seated', 'M'], [.885, 'well', 'M'], [.92, 'charge', 'charge'], [.945, 'chargeHalf', 'charge'], [.965, 'charge', 'charge'], [1, 'grip', 'L']],
+  mag: [[.1, .3, 'hand', 0, .9], [.3, .4, 'hand', .9, .95], [.4, .52, 'hand', .95, .2], [.52, .7, 'hide'], [.7, .865, 'hand', .32, 0]],
+  ev: [[.09, 'release'], [.33, 'peek'], [.54, 'rustle'], [.68, 'rustle'], [.865, 'seat'], [.885, 'tug'], [.945, 'charge'], [.965, 'chargeRel']] };
+// CQB: strip the curved mag to a pocket, then hook the new one in front-first and rock it back into the well
+RELOADS.rocktac = { name: 'Rock-in reload', T: 1.05,
+  keys: [[0, 'grip', 'L'], [.12, 'well', 'M'], [.22, 'below', 'M'], [.34, 'pocket'], [.42, 'pocket'], [.52, 'pouch'], [.6, 'pouch'], [.7, 'rock', 'M'], [.78, 'well', 'M'], [.82, 'seated', 'M'], [.95, 'grip', 'L']],
+  mag: [[.12, .42, 'hand', 0, .25], [.42, .6, 'hide'], [.6, .7, 'hand', .3, .65], [.7, .82, 'hand', .65, 0]],
+  ev: [[.1, 'release'], [.38, 'rustle'], [.56, 'rustle'], [.72, 'cock'], [.82, 'seat']] };
+// LMG: lift the feed cover, swap the box, lay the belt across the tray, push the cover shut
+RELOADS.belt = { name: 'Belt change', T: 1.15, cover: true,
+  keys: [[0, 'grip', 'L'], [.05, 'lid', 'lid'], [.16, 'lidUp', 'lidUp'], [.22, 'below', 'M'], [.34, 'pouch'], [.44, 'pouch'], [.53, 'below', 'M'], [.6, 'well', 'M'], [.63, 'seated', 'M'], [.68, 'tray', 'tray'], [.74, 'tray2', 'tray2'], [.8, 'lidUp', 'lidUp'], [.93, 'lid', 'lid'], [.99, 'grip', 'L']],
+  mag: [[.22, .44, 'drop'], [.44, .63, 'hand', .25, 0]],
+  ev: [[.06, 'cover'], [.23, 'drop'], [.42, 'rustle'], [.63, 'seat'], [.7, 'belt'], [.92, 'coverShut']] };
+RELOADS.boxDrop = Object.assign({}, RELOADS.speed, { name: 'Box swap', T: .95 });
+RELOADS.boxRetain = Object.assign({}, RELOADS.retain, { name: 'Box swap, keep the old box', T: 1.12 });
+RELOADS.boltTac = Object.assign({}, RELOADS.retain, { name: 'Tactical mag change' });
+const RELOAD_SETS = {
+  aeg: [['knock', 'catch'], ['knock', 'fasttac']],
+  dmr: [['charge', 'inspect'], ['inspect']],
+  cqb: [['hkslap'], ['rocktac']],
+  lmg: [['belt', 'boxDrop'], ['belt', 'boxRetain']],
+  sniper: [['boltAfter', 'boltFirst'], ['boltTac']],
+  pistol: [['thumb', 'sling'], ['retain', 'fasttac']],
+  mpistol: [['thumb', 'sling'], ['retain', 'fasttac']]
+};
+const lastPlan = {};
+function pickReload(key, empty) {
+  const set = (RELOAD_SETS[key] || RELOAD_SETS.aeg)[empty ? 0 : 1];
+  let opts = set.filter(n => n !== lastPlan[key]); if (!opts.length) opts = set;
+  const n = opts[randi(0, opts.length - 1)]; lastPlan[key] = n; return RELOADS[n];
+}
+// shotgun: shells from the side saddle into the tube one or two at a time; from empty, often one dropped straight into
+// the ejection port and pumped home first so the gun is back in the fight sooner
+function shotgunPlan(empty, shells) {
+  const keys = [[0, 'grip', 'L'], [.25, 'saddle', 'M']], shell = [], ev = [];
+  let t = .25, left = shells, ported = false;
+  if (empty && left > 0 && Math.random() < .7) {
+    keys.push([t + .22, 'eport', 'M'], [t + .34, 'eportIn', 'M'], [t + .42, 'eport'], [t + .56, 'grip', 'L'], [t + .86, 'grip', 'L']);
+    shell.push([t + .02, t + .35, 1]); ev.push([t + .35, 'load'], [t + .58, 'pump']);
+    t += .86; left--; ported = true;
+    if (left > 0) { keys.push([t + .22, 'saddle', 'M']); t += .22; }
+  }
+  const doubles = Math.random() < .5;
+  while (left > 0) {
+    if (doubles && left >= 2) {
+      // two shells pinched together, pushed in one after the other
+      keys.push([t + .2, 'port', 'M'], [t + .3, 'portIn', 'M'], [t + .38, 'port', 'M'], [t + .48, 'portIn', 'M'], [t + .56, 'port', 'M'], [t + .74, 'saddle', 'M']);
+      shell.push([t + .03, t + .3, 2], [t + .3, t + .48, 1]); ev.push([t + .3, 'load'], [t + .48, 'load']);
+      t += .74; left -= 2;
+    } else {
+      keys.push([t + .17, 'port', 'M'], [t + .3, 'portIn', 'M'], [t + .36, 'port', 'M'], [t + .5, 'saddle', 'M']);
+      shell.push([t + .02, t + .31, 1]); ev.push([t + .3, 'load']);
+      t += .5; left--;
+    }
+  }
+  keys.push([t + .3, 'grip', 'L']); t += .3;
+  const nz = a => a.map(k => [k[0] / t, ...k.slice(1)]);
+  return { name: ported ? 'Port load, then tube' : doubles ? 'Loading doubles' : 'Loading the tube', T: t, keys: nz(keys), shell: shell.map(s => [s[0] / t, s[1] / t, s[2]]), ev: nz(ev), ported, mag: [] };
+}
 function startReload() {
-  if (pl.reloading > 0 || !player.alive || pl.swapT > 0 || pl.flipT > 0 || pl.ammo === gun.mag || !pl.mags.some(c => c > 0)) return;
+  if (pl.reloading > 0 || !player.alive || pl.swapT > 0 || pl.flipT > 0 || pl.trav || pl.ammo === gun.mag || !pl.mags.some(c => c > 0)) return;
   pl.reloadEmpty = pl.ammo === 0;
   motorOn(false);
+  let plan;
   if (gun.key === 'shotgun') {
-    // one shell at a time; pull the trigger to stop loading and shoot
-    const reserve = pl.mags.reduce((t, c) => t + c, 0), shells = Math.min(gun.mag - pl.ammo, reserve);
-    pl.reloadT = .25 + shells * .5 + .3; pl.reloading = pl.reloadT; pl.rEvents = [];
-    for (let i = 0; i < shells; i++) pl.rEvents.push([(.25 + i * .5 + .3) / pl.reloadT, () => { const k = pl.mags.findIndex(c => c > 0); if (k < 0) return; pl.mags[k]--; if (!pl.mags[k]) pl.mags.splice(k, 1); pl.ammo++; sndClick(1500, .35); updateAmmo(); }]);
-    updateAmmo(); return;
+    const reserve = pl.mags.reduce((t, c) => t + c, 0);
+    plan = shotgunPlan(pl.reloadEmpty, Math.min(gun.mag - pl.ammo, reserve));
+    pl.reloadT = plan.T;
+  } else {
+    plan = pickReload(gun.key, pl.reloadEmpty);
+    pl.reloadT = gun.reload * plan.T;
   }
-  // a tactical reload keeps the old mag, so it takes longer than dropping an empty one
-  pl.reloadT = gun.reload * (pl.reloadEmpty ? .88 : 1.08);
-  pl.reloading = pl.reloadT;
-  const seat = () => { sndClick(1300, .55); vm.seatK = 1; }, tug = () => { sndClick(1900, .2); vm.seatK = -.6; };
-  pl.rEvents = pl.reloadEmpty
-    ? [[.06, () => sndClick(2600, .3)], [.2, () => sndMagDrop()], [.3, () => sndRustle(.2)], [.64, seat], [.69, tug]].concat(gun.side ? [[.9, () => sndClick(2400, .5)]] : [])
-    : [[.1, () => sndClick(2600, .3)], [.38, () => sndRustle(.25)], [.56, () => sndRustle(.2)], [.83, seat], [.87, tug]];
-  if (gun.key === 'lmg') pl.rEvents.push([.08, () => sndClick(1100, .4)], [.92, () => sndClick(900, .5)]);
+  pl.rPlan = plan; pl.reloading = pl.reloadT;
+  pl.rEvents = plan.ev.map(e => [e[0], RLD_EV[e[1]]]);
   updateAmmo();
 }
 function sndRustle(v) { if (!AC) return; const t = AC.currentTime, o = outNode(v || .2, -.2, 0); nz(o, t, 1300, .6, .01, .14, 'bandpass', .6); nz(o, t + .05, 2600, .8, .01, .08, 'bandpass', .3); }
@@ -2508,7 +2977,7 @@ function hitUnitTest(b, px, py, pz, qx, qy, qz) {
     let t = clamp(((u.x - px) * sdx + (u.z - pz) * sdz) / len2, 0, 1);
     let cx = px + sdx * t - u.x, cz = pz + sdz * t - u.z;
     const y = py + sdy * t;
-    if (cx * cx + cz * cz < .24 * .24 && y >= uy && y <= uy + h - .27) { if (t < best) { best = t; hu = u; } }
+    const br = .24 + (u.proneK || 0) * .3; if (cx * cx + cz * cz < br * br && y >= uy && y <= uy + Math.max(.3, h - .27)) { if (t < best) { best = t; hu = u; } }
     const hx = u.x + u.leanX, hy = uy + h - .13, hz = u.z + u.leanZ;
     t = clamp(((hx - px) * sdx + (hy - py) * sdy + (hz - pz) * sdz) / len3, 0, 1);
     cx = px + sdx * t - hx; const cy = py + sdy * t - hy; cz = pz + sdz * t - hz;
@@ -2591,10 +3060,10 @@ function updateBBs(dt) {
     if (!b.on) continue;
     const sp = Math.hypot(b.vx, b.vy, b.vz) || 1e-3;
     _d.set(b.vx / sp, b.vy / sp, b.vz / sp); _q.setFromUnitVectors(_Z, _d);
-    const len = Math.max(.012, sp * (b.tracer ? .014 : .006)), th = b.tracer ? .009 : .0055;
+    const yel = RANGE.on && b.owner === player, len = Math.max(.012, sp * (b.tracer || yel ? .014 : .006)), th = yel ? .011 : b.tracer ? .009 : .0055;
     _p.set(b.x - _d.x * len * .5, b.y - _d.y * len * .5, b.z - _d.z * len * .5); _s.set(th, th, len);
     _m4.compose(_p, _q, _s); bbMesh.setMatrixAt(n, _m4);
-    bbMesh.setColorAt(n, b.tracer ? C_TRACER : b.team === 1 ? C_ENEMY : C_WHITE); n++;
+    bbMesh.setColorAt(n, yel ? C_RANGE : b.tracer ? C_TRACER : b.team === 1 ? C_ENEMY : C_WHITE); n++;
   }
   _s.set(1, 1, 1);
   bbMesh.count = n; bbMesh.instanceMatrix.needsUpdate = true; if (bbMesh.instanceColor) bbMesh.instanceColor.needsUpdate = true;
@@ -3048,7 +3517,7 @@ function animateRig(u, dt) {
   if (sp > .3) { let rel = angWrap(moveAng - aim); if (Math.abs(rel) > Math.PI / 2 + .15) { back = true; rel = angWrap(rel + Math.PI); } legT = aim + clamp(rel, -1.1, 1.1); }
   else if (Math.abs(angWrap(u.legAng - aim)) > .75) legT = aim;
   u.legAng = turnTo(u.legAng, legT, dt * 7);
-  r.root.rotation.y = Math.PI / 2 - u.legAng;
+  r.root.rotation.order = 'YXZ'; r.root.rotation.y = Math.PI / 2 - u.legAng; r.root.rotation.x = (u.proneK || 0) * 1.5; r.root.position.y += (u.proneK || 0) * .14;
   r.spine.rotation.y = angWrap(u.legAng - aim);
   const run = clamp((sp - 2.6) / 2.2, 0, 1), stride = 1.45 + .75 * run;
   u.phase += (back ? -1 : 1) * sp * dt / stride * TAU;
@@ -3107,14 +3576,14 @@ function animateRig(u, dt) {
 }
 
 /* ================= player ================= */
-// Getting over and onto low cover. Space next to something waist-to-chest high:
-// keep moving into it and you vault over and land running on the far side;
-// stand still facing it and you climb up and stand on top.
+// Getting over and onto low cover. Space while moving into something waist-to-chest high vaults it and you land
+// running on the far side. Otherwise Space is an ordinary jump, and you can land on top of whatever you jump onto:
+// push into cover mid-jump and your legs carry you up onto it if the top is within reach.
 const MAX_CLIMB = 1.6;
 // the highest surface under the feet that is not above a step's height over y
 function floorAt(x, z, y) {
   let f = 0;
-  for (const b of boxesNear(x, z, x, z)) if (!b.soft && b.y0 < .3 && b.h <= y + .35 && b.h > f && x > b.minx - .12 && x < b.maxx + .12 && z > b.minz - .12 && z < b.maxz + .12) f = b.h;
+  for (const b of boxesNear(x, z, x, z)) if (!b.soft && b.y0 <= y + .35 && b.h <= y + .35 && b.h > f && x > b.minx - .12 && x < b.maxx + .12 && z > b.minz - .12 && z < b.maxz + .12) f = b.h;
   return f;
 }
 // the nearest solid thing in front at knee height; only usable if it is low enough to get over
@@ -3133,6 +3602,20 @@ function obstacleAhead(u, dx, dz) {
   return { b: best, hx, hz, near: bt * L, thru, top: best.h };
 }
 const clearAt = (x, z, y) => Math.abs(x) < HX - .5 && Math.abs(z) < HZ - .5 && !pointInBox(x, y + .5, z, .22) && !pointInBox(x, y + 1.4, z, .22);
+// the top of something right in front that a jumping player could get onto from here, or 0
+function ledgeAhead(u, dx, dz) {
+  const L = .5, ky = u.y + .08;
+  let best = null, bt = 2;
+  for (const b of boxesNear(u.x, u.z, u.x + dx * L, u.z + dz * L)) {
+    if (b.soft || b.y0 > ky || b.h <= ky) continue;
+    const t = segBox(u.x, ky, u.z, u.x + dx * L, ky, u.z + dz * L, b);
+    if (t >= 0 && t < bt) { bt = t; best = b; }
+  }
+  if (!best || best.h - u.y > .85) return 0;
+  // there has to be somewhere to stand up there
+  const ex = u.x + dx * (bt * L + .3), ez = u.z + dz * (bt * L + .3);
+  return floorAt(ex, ez, best.h) >= best.h - .01 && clearAt(ex, ez, best.h) ? best.h : 0;
+}
 function tryTraverse(u, dx, dz, moving) {
   const o = obstacleAhead(u, dx, dz); if (!o) return false;
   const start = { x: u.x, y: u.y, z: u.z };
@@ -3146,12 +3629,7 @@ function tryTraverse(u, dx, dz, moving) {
       return true;
     }
   }
-  // climb: end up standing a little way onto the top, if there is room up there
-  const inset = Math.min(.42, o.thru / 2), ex = o.hx + dx * inset, ez = o.hz + dz * inset;
-  if (o.thru < .4 || floorAt(ex, ez, o.top) < o.top - .01 || !clearAt(ex, ez, o.top)) return false;
-  pl.trav = { kind: 'climb', t: 0, T: .55 + (o.top - u.y) * .35, s: start, e: { x: ex, y: o.top, z: ez }, top: o.top, dx, dz };
-  sndRustle(.35); pl.stamina = Math.max(0, pl.stamina - .12);
-  return true;
+  return false;
 }
 // moves the player along the vault or climb; returns true while it is still going
 function updateTraverse(u, dt) {
@@ -3180,6 +3658,29 @@ function updateTraverse(u, dt) {
   }
   return true;
 }
+// ---- ladders ----
+const nearLadder = (u, L, along) => Math.hypot(u.x - (L.x + L.nx * along), u.z - (L.z + L.nz * along));
+function mountLadder(u, fz, fwx, fwz, mx, mz) {
+  for (const L of ladders) {
+    // from the bottom: walk into the ladder facing it
+    if (Math.abs(u.y - L.base) < .3 && nearLadder(u, L, .38) < .5 && fz > 0 && fwx * -L.nx + fwz * -L.nz > .35) { pl.ladder = L; pl.rung = -1; return; }
+    // from the top: walk off the edge where the ladder is
+    if (Math.abs(u.y - L.top) < .3 && nearLadder(u, L, -.45) < .55 && mx * L.nx + mz * L.nz > .5) { pl.ladder = L; pl.rung = -1; u.y = L.top - .06; return; }
+  }
+}
+function climbLadder(u, dt, fz, fwx, fwz) {
+  const L = pl.ladder, cx = L.x + L.nx * .38, cz = L.z + L.nz * .38;
+  u.x = smooth(u.x, cx, 14, dt); u.z = smooth(u.z, cz, 14, dt); u.vx = u.vz = 0; u.vy = 0;
+  // W climbs while facing the ladder (down if you look down); facing away, or S, goes down
+  const facing = fwx * -L.nx + fwz * -L.nz > 0;
+  const dir = fz > 0 ? (facing && pl.pitch > -.5 ? 1 : -1) : fz < 0 ? -1 : 0;
+  u.y = clamp(u.y + dir * 1.9 * dt, L.base, L.top);
+  const r = Math.floor(u.y / .3); if (r !== pl.rung) { if (pl.rung >= 0) sndClick(L.tree ? 700 : 1600, .3); pl.rung = r; }
+  u.crouch = smooth(u.crouch, 0, 8, dt);
+  if (dir > 0 && u.y >= L.top - .02) { u.x = L.x - L.nx * .55; u.z = L.z - L.nz * .55; u.y = L.top; pl.ladder = null; sndStep(u.x, u.z, true, false); }
+  else if (dir < 0 && u.y <= L.base + .01) { u.x = cx + L.nx * .15; u.z = cz + L.nz * .15; u.y = L.base; pl.ladder = null; }
+  else if (keys.Space && !pl.spaceHeld) { pl.ladder = null; u.vy = 1.2; u.vx = L.nx * 2.2; u.vz = L.nz * 2.2; }
+}
 function updatePlayer(dt) {
   const u = player;
   if (!u.alive) return;
@@ -3189,27 +3690,44 @@ function updatePlayer(dt) {
   if (keys.KeyW || keys.ArrowUp) fz += 1; if (keys.KeyS || keys.ArrowDown) fz -= 1;
   if (keys.KeyD) fx += 1; if (keys.KeyA) fx -= 1;
   if (keys.ArrowLeft) pl.yaw += 2 * dt; if (keys.ArrowRight) pl.yaw -= 2 * dt;
-  const crouching = !!keys.KeyC;
+  // the bolt rifle goes prone on C instead of crouching
+  const sniperUp = gun.key === 'sniper' && slot === 0;
+  if (!sniperUp) pl.proneWant = false;
+  const crouching = !!keys.KeyC && !sniperUp;
+  if (pl.proneWant) { pl.proneK = Math.min(1, (pl.proneK || 0) + dt / .85); if (pl.proneK >= 1) pl.bipodK = Math.min(1, (pl.bipodK || 0) + dt / .55); }
+  else if ((pl.bipodK || 0) > 0) pl.bipodK = Math.max(0, pl.bipodK - dt / .45);   // fold the bipod before getting up
+  else pl.proneK = Math.max(0, (pl.proneK || 0) - dt / .8);
+  const prone = pl.proneK > 0, proneSet = pl.proneK >= 1 && pl.bipodK >= 1;
+  u.proneK = pl.proneK;
   const shift = !!(keys.ShiftLeft || keys.ShiftRight);
   pl.swapT = Math.max(0, pl.swapT - dt); pl.flipT = Math.max(0, pl.flipT - dt); pl.ringT = Math.max(0, pl.ringT - dt);
   pl.zoom = smooth(pl.zoom, pl.zoomT, 6, dt);
-  const wantAds = (!!keys.Mouse2 || !!keys.KeyE) && pl.reloading <= 0 && pl.swapT <= 0 && !pl.trav;
-  const sprinting = shift && fz > 0 && !crouching && !wantAds && pl.stamina > .05 && pl.reloading <= 0 && !pl.air;
+  const wantAds = (!!keys.Mouse2 || !!keys.KeyE) && pl.reloading <= 0 && pl.swapT <= 0 && !pl.trav && !pl.ladder && !(pl.proneK > 0 && (pl.proneK < 1 || pl.bipodK < 1 || pl.crawlK > .3));
+  const sprinting = shift && fz > 0 && !crouching && !wantAds && pl.stamina > .05 && pl.reloading <= 0 && !pl.air && !prone && !pl.ladder;
   const yaw = pl.yaw, fwx = -Math.sin(yaw), fwz = -Math.cos(yaw), rtx = Math.cos(yaw), rtz = -Math.sin(yaw);
   let mx = fwx * fz + rtx * fx, mz = fwz * fz + rtz * fx; const ml = Math.hypot(mx, mz);
   let speed = (sprinting ? 6.2 : crouching ? 1.9 : 3.9) * gun.move * (pl.ads > .5 ? .6 : 1);
+  if (prone) speed = proneSet ? .6 * Math.max(.25, pl.crawlK || 0) : 0;
+  pl.crawlK = smooth(pl.crawlK || 0, proneSet && ml > 0 && !frozen ? 1 : 0, 5, dt);
   if (ml > 0) { mx /= ml; mz /= ml; } else speed = 0;
   if (frozen) speed = 0;
   if (pl.air) speed *= .9;
-  if (!updateTraverse(u, dt)) {
+  if (pl.ladder) climbLadder(u, dt, fz, fwx, fwz);
+  else if (!updateTraverse(u, dt)) {
     moveUnit(u, ml ? { x: mx, z: mz } : null, speed, dt);
+    if (ml > 0 && !prone && !frozen) mountLadder(u, fz, fwx, fwz, mx, mz);
     const floor = floorAt(u.x, u.z, u.y);
-    if (keys.Space && !pl.spaceHeld && u.y <= floor + .01 && !frozen) {
+    if (keys.Space && !pl.spaceHeld && u.y <= floor + .01 && !frozen && !prone && !pl.ladder) {
       // moving into it: vault over. Standing still: climb onto it. Nothing there: an ordinary jump.
       const moving = ml > 0 && Math.hypot(u.vx, u.vz) > 1.4;
-      if (!tryTraverse(u, moving ? mx : fwx, moving ? mz : fwz, moving) && !crouching) { u.vy = 3.4; pl.stamina = Math.max(0, pl.stamina - .08); }
+      if (!(moving && tryTraverse(u, mx, mz, true)) && !crouching) { u.vy = 3.4; pl.caught = false; pl.stamina = Math.max(0, pl.stamina - .08); }
     }
-    if (!pl.trav) {
+    // mid-jump and pushing into something you can get a knee onto: carry on up and over its edge
+    if (!pl.trav && ml > 0 && !pl.caught && u.y > floor + .05) {
+      const top = ledgeAhead(u, mx, mz);
+      if (top > 0) { u.vy = Math.max(u.vy, Math.sqrt(2 * GRAV * (top - u.y + .2))); pl.caught = true; }
+    }
+    if (!pl.trav && !pl.ladder) {
       u.vy -= GRAV * dt; u.y += u.vy * dt;
       if (u.y <= floor) { if (u.vy < -2.5) sndStep(u.x, u.z, true, true); u.y = floor; u.vy = 0; }
       u.crouch = smooth(u.crouch, crouching ? 1 : 0, 10, dt);
@@ -3219,7 +3737,9 @@ function updatePlayer(dt) {
   u.ang = Math.atan2(fwz, fwx);
   const spd = Math.hypot(u.vx, u.vz);
   pl.stamina = clamp(pl.stamina + (sprinting && spd > 4 ? -.16 : spd > .5 ? .05 : .12) * dt, 0, 1);
-  pl.ads = smooth(pl.ads, wantAds && !sprinting ? 1 : 0, optic === 'scope' ? 9 : 12, dt);
+  pl.ads = smooth(pl.ads, wantAds && !sprinting ? 1 : 0, (optic === 'scope' ? 9 : 12) * gun.handling, dt);
+  if (sprinting) pl.sprintOut = .1 + gun.kg * .045; else pl.sprintOut = Math.max(0, (pl.sprintOut || 0) - dt);
+  pl.vib = (pl.vib || 0) * Math.exp(-dt * 22);
   pl.holding = shift && pl.ads > .8 && pl.breath > 0 && pl.gasp <= 0;
   if (pl.holding) { pl.breath -= dt / 4.5; if (pl.breath <= 0) { pl.gasp = 2; sndBreath(.5); } }
   else pl.breath = Math.min(1, pl.breath + dt * .2);
@@ -3235,32 +3755,39 @@ function updatePlayer(dt) {
     for (const ev of pl.rEvents || []) if (ev[0] > p0 && ev[0] <= p1) ev[1]();
     if (pl.reloading <= 0) {
       pl.reloading = 0; finishReload();
-      if (gun.cycle === 'pump' && pl.reloadEmpty) { vm.boltA = 1; sndClick(1300, .4); setTimeout(() => sndClick(1700, .4), 180); }
-      if (gun.cycle === 'bolt') { vm.boltA = 1; setTimeout(() => sndClick(2600, .3), 250); setTimeout(() => sndClick(2000, .3), 650); }
+      if (gun.cycle === 'pump' && pl.reloadEmpty && !(pl.rPlan && pl.rPlan.pumped)) { vm.boltA = 1; sndClick(1300, .4); setTimeout(() => sndClick(1700, .4), 180); }
+      if (gun.cycle === 'bolt' && pl.rPlan && pl.rPlan.after === 'bolt') { vm.boltA = 1; setTimeout(() => sndClick(2600, .3), 250); setTimeout(() => sndClick(2000, .3), 650); }
     }
   }
   { const rpv = pl.reloading > 0 ? 1 - pl.reloading / pl.reloadT : -1; pl.rk = rpv >= 0 ? ease(seg(rpv, 0, .1)) * (1 - ease(seg(rpv, .86, 1))) : 0; }
   pl.cd -= dt;
-  if (gun.key === 'shotgun' && pl.reloading > 0 && pl.triggerEdge && pl.ammo > 0) { pl.reloading = 0; pl.rEvents = []; if (pl.reloadEmpty) { vm.boltA = 1; sndClick(1300, .4); } pl.triggerEdge = false; }
+  if (gun.key === 'shotgun' && pl.reloading > 0 && pl.triggerEdge && pl.ammo > 0) { pl.reloading = 0; pl.rEvents = []; if (pl.reloadEmpty && !(pl.rPlan && pl.rPlan.pumped)) { vm.boltA = 1; sndClick(1300, .4); } pl.triggerEdge = false; updateAmmo(); }
   const auto = gun.auto && pl.auto;
   const trig = auto ? keys.Mouse0 : pl.triggerEdge;
   pl.triggerEdge = false;
-  const canFire = !frozen && !sprinting && !pl.trav && pl.reloading <= 0 && vm.boltA <= 0 && pl.swapT <= 0 && pl.flipT <= 0;
-  if (trig && canFire && pl.cd <= 0) {
-    if (pl.ammo > 0) { playerShoot(); pl.cd = auto ? gun.interval : Math.max(gun.interval, gun.side ? .09 : .12); }
+  const canFire = !frozen && !sprinting && !(pl.sprintOut > 0) && !pl.trav && !pl.ladder && !(prone && (!proneSet || pl.crawlK > .15)) && pl.reloading <= 0 && vm.boltA <= 0 && pl.swapT <= 0 && pl.flipT <= 0;
+  // an AEG's motor has to spin the gears up before the first BB; once it is turning, the rest follow at full rate
+  if (!keys.Mouse0) pl.spun = false;
+  if (pl.pend > 0) {
+    pl.pend -= dt;
+    if (pl.pend <= 0) { pl.pend = 0; pl.spun = true; if (canFire && pl.ammo > 0) { playerShoot(); pl.cd = auto ? gun.interval : Math.max(gun.interval, .12); } }
+  } else if (trig && canFire && pl.cd <= 0) {
+    if (pl.ammo > 0 && gun.spinUp && !pl.spun) pl.pend = gun.spinUp;
+    else if (pl.ammo > 0) { playerShoot(); pl.cd = auto ? gun.interval : Math.max(gun.interval, gun.side ? .09 : .12); }
     else { sndClick(3000, .25); pl.cd = .25; if (keys.Mouse0) startReload(); }
   }
   if (gun.motor) motorOn(auto && !!keys.Mouse0 && canFire && pl.ammo > 0, gun.snd); else motorOn(false);
   const rec = pl.recoilP * Math.min(1, dt * 30); pl.pitch += rec; pl.recoilP -= rec;
   pl.pitch = clamp(pl.pitch, -1.45, 1.45);
   pl.swayT += dt;
-  const swayA = pl.ads * (lensState() ? .0035 : .0016) * (gun.side ? 1.4 : 1) * (1 + (1 - pl.stamina) * 2.5) * (pl.holding ? .12 : pl.gasp > 0 ? 2.2 : 1) * (crouching ? .7 : 1) * (gun.key === 'lmg' ? 1.3 : 1);
+  const swayA = pl.ads * (lensState() ? .0035 : .0016) * (gun.side ? 1.4 : 1) * (1 + (1 - pl.stamina) * 2.5) * (pl.holding ? .12 : pl.gasp > 0 ? 2.2 : 1) * (crouching ? .7 : 1) * (.75 + gun.kg * .08) * (proneSet && pl.crawlK < .1 ? .14 : 1);
   const sx = Math.sin(pl.swayT * .9) * swayA + Math.sin(pl.swayT * 2.3) * swayA * .3, sy = Math.sin(pl.swayT * 1.8) * swayA * .6;
   pl.bob += spd * dt * 2.3;
   const bobK = Math.min(1, spd / 4) * (1 - pl.ads * .85) * (pl.air ? 0 : 1);
   const bobY = Math.sin(pl.bob * 2) * .03 * bobK, bobX = Math.cos(pl.bob) * .02 * bobK;
   camera.position.set(u.x + lx + rtx * bobX, u.y + eyeY(u) + bobY - Math.abs(pl.lean) * .05 - (pl.eyeDip || 0), u.z + lz + rtz * bobX);
-  camera.rotation.set(pl.pitch + sy - pl.rk * .06, pl.yaw + sx, -pl.lean * .14 - fx * .012 * (1 - pl.ads) - (pl.travRoll || 0));
+  const vb = pl.vib || 0;
+  camera.rotation.set(pl.pitch + sy - pl.rk * .06 + Math.sin(game.time * 97) * vb, pl.yaw + sx + Math.sin(game.time * 83 + 1) * vb * .7, -pl.lean * .14 - fx * .012 * (1 - pl.ads) - (pl.travRoll || 0));
   const adsF = optic === 'scope' ? 66 : optic === 'iron' ? 64 : 60;
   camera.fov = 75 + (adsF - 75) * pl.ads + (sprinting ? 5 : 0); camera.updateProjectionMatrix();
   const sn = Math.floor(pl.bob / Math.PI);
@@ -3300,17 +3827,27 @@ function updateViewmodel(dt) {
   pos.x += Math.cos(pl.bob) * .014 * mK; pos.y += -Math.abs(Math.sin(pl.bob)) * .014 * mK + Math.sin(game.time * 1.6) * .002 * (1 - pl.ads);
   vm.kick = Math.max(0, vm.kick - dt * 16);
   pos.z += vm.kick * (gun.cycle ? .05 : gun.side ? .03 : .018);
-  const swapK = pl.swapT / .45; pos.y -= swapK * .28 + (pl.travK || 0) * .24; pos.x -= (pl.travK || 0) * .08;
+  const swapK = pl.swapT / .45; pos.y += Math.sin(game.time * 131) * (pl.vib || 0) * 2; pos.y -= swapK * .28 + (pl.travK || 0) * .24; pos.x -= (pl.travK || 0) * .08;
+  pl.climbK = smooth(pl.climbK || 0, pl.ladder ? 1 : 0, 8, dt); pos.y -= pl.climbK * .3; pos.x -= pl.climbK * .1;
+  // going prone or getting up the rifle dips with you; crawling, it is carried across the body by the grip and the mag
+  const pk = pl.proneK || 0, ck = pl.crawlK || 0, bk = pl.bipodK || 0, ptr = pk > 0 && pk < 1 ? Math.sin(Math.PI * pk) : 0, btr = bk > 0 && bk < 1 ? Math.sin(Math.PI * bk) : 0;
+  pl.crawlPh = (pl.crawlPh || 0) + sp * dt * 9;
+  pos.y -= ptr * .17; pos.x -= ptr * .05;
+  pos.x -= ck * .05; pos.y -= ck * .055 - Math.sin(pl.crawlPh) * .016 * ck; pos.z += ck * .03;
+  pos.y += btr * .03;
+  if (vm.model.setBipod) vm.model.setBipod(bk);
   // reloads happen in the shooter's workspace: the gun comes in toward the chest, canted so the mag well faces the support hand
   const rk = pl.rk; pos.x -= rk * (gun.side ? .06 : .13); pos.y += rk * (gun.side ? .09 : .16); pos.z += rk * (gun.side ? .05 : .03);
   // slapping the mag home bumps the gun up; the tug check pulls it down
   vm.seatK = smooth(vm.seatK || 0, 0, 9, dt); pos.y += vm.seatK * .012;
   vm.holder.position.copy(pos);
-  vm.swayX = smooth(vm.swayX, clamp(-pl.mouseDX * .0016, -.08, .08), 10, dt);
-  vm.swayY = smooth(vm.swayY, clamp(-pl.mouseDY * .0016, -.08, .08), 10, dt);
+  const heft = Math.sqrt(gun.kg / 3.1);
+  vm.swayX = smooth(vm.swayX, clamp(-pl.mouseDX * .0016 * heft, -.1, .1), 10 * gun.handling, dt);
+  vm.swayY = smooth(vm.swayY, clamp(-pl.mouseDY * .0016 * heft, -.1, .1), 10 * gun.handling, dt);
   pl.mouseDX = 0; pl.mouseDY = 0;
   let rx = vm.kick * (gun.side ? .12 : .04) + vm.swayY * (1 - pl.ads * .7) - swapK * .9 + rk * (gun.side ? .3 : .5) + (vm.seatK || 0) * .06, ry = vm.swayX * (1 - pl.ads * .7) + rk * (gun.side ? 0 : .3), rz = vm.swayX * .6 + pl.lean * .12 * (1 - pl.ads) + adsRoll * pl.ads - rk * (gun.side ? .5 : .88);
   if (sprint) { rx -= .42; ry += .6; }
+  ry += ck * .32; rz += ck * .4 + Math.sin(pl.crawlPh * .5) * .05 * ck; rx += btr * .12 - (pl.climbK || 0) * .6;
   if (vm.boltA > 0) { vm.boltA = Math.max(0, vm.boltA - dt / gun.interval); if (gun.cycle === 'bolt') rz += Math.sin(vm.boltA * Math.PI) * .2; else rx += Math.sin(vm.boltA * Math.PI) * .06; }
   vm.holder.rotation.x = smooth(vm.holder.rotation.x, rx, 14, dt);
   vm.holder.rotation.y = smooth(vm.holder.rotation.y, ry, 12, dt);
@@ -3509,10 +4046,11 @@ function frame(now) {
 function render() {
   updateShadowCam();
   if (playing()) renderScope();
-  renderer.setRenderTarget(null);
+  renderer.setRenderTarget(POST.on ? POST.rt : null);
   renderer.clear();
   renderer.render(scene, camera);
   if (vm && vm.root.visible) { renderer.clearDepth(); renderer.render(wScene, wCam); }
+  if (POST.on) postProcess();
 }
 
 /* ================= input ================= */
@@ -3560,6 +4098,9 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyL' && RANGE.on && playing()) rangeNextGun();
   if (e.code === 'KeyB' && gun.auto) { pl.auto = !pl.auto; sndClick(2200, .3); updateAmmo(); }
   if (e.code === 'KeyT') swapOptic();
+  if (e.code === 'KeyC' && playing() && player && player.alive && gun.key === 'sniper' && slot === 0 && !pl.ladder && !e.repeat) pl.proneWant = !pl.proneWant;
+  if (e.code === 'BracketRight' && playing()) adjustHop(1);
+  if (e.code === 'BracketLeft' && playing()) adjustHop(-1);
   if (e.code === 'KeyM') voiceMute();
   if (e.code === 'Digit1') equip(0);
   if (e.code === 'Digit2') equip(1);
@@ -3597,13 +4138,14 @@ document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e
   const key = seg.dataset.key; settings[key] = key === 'enemies' ? +b.dataset.v : b.dataset.v;
   saveSettings(); syncMenu();
   if ((key === 'map' || key === 'field') && worldReady) showMap(settings.map === 'random' ? curMap : settings.map);
+  if (key === 'gfx') applyGfx();
 }));
-syncMenu();
+syncMenu(); applyGfx();
 function begin() {
   if (!worldReady) return;
   initAudio();
   const ids = Object.keys(MAPS).filter(k => !MAPS[k].hidden), range = settings.mode === 'range';
-  const id = range ? 'range' : settings.map === 'random' ? ids[randi(0, ids.length - 1)] : settings.map, field = range ? 'range' : settings.field;
+  const id = range ? 'range' : settings.map === 'random' ? ids[randi(0, ids.length - 1)] : settings.map, field = range ? 'range' : settings.mode === 'duel' ? 'standard' : settings.field;
   if (id !== curMap || field !== curField) loadMap(id, field);
   $('#menu').hidden = true; $('#end').hidden = true; $('#pause').hidden = true; $('#hud').hidden = false;
   game.paused = false; $('#sb').textContent = 0; $('#sr').textContent = 0;
@@ -3632,7 +4174,8 @@ const PLAYLISTS = {
   quick:  { name: 'Quick play', size: 4, mode: 'squad', ranked: false, vote: false },
   ranked: { name: 'Ranked', size: 5, mode: 'squad', ranked: true, vote: true },
   big:    { name: 'Big battle', size: 12, mode: 'squad', ranked: false, vote: true },
-  lone:   { name: 'Lone wolf', size: 3, mode: 'solo', ranked: true, vote: true, handicap: 120 }
+  lone:   { name: 'Lone wolf', size: 3, mode: 'solo', ranked: true, vote: true, handicap: 120 },
+  duel:   { name: '1v1 Duel', size: 1, mode: 'duel', ranked: true, vote: true }
 };
 if (!PLAYLISTS[settings.playlist]) settings.playlist = 'quick';
 const CALLSIGNS = ['Rook', 'Viper', 'Saber', 'Hex', 'Mako', 'Talon', 'Wren', 'Bishop', 'Jinx', 'Moss', 'Ash', 'Kodiak', 'Ghost', 'Nomad', 'Outlaw', 'Brick', 'Sparrow', 'Dusty', 'Mantis', 'Echo', 'Frost', 'Gunny', 'Havoc', 'Juno', 'Kilo', 'Lynx', 'Mongoose', 'Nova', 'Onyx', 'Pike', 'Quill', 'Raven', 'Smoke', 'Tusk', 'Vandal', 'Yeti', 'Zulu', 'Badger', 'Cinder', 'Dagger'];
@@ -3742,6 +4285,7 @@ function startMM() {
   mm.phase = 'play'; mm.live = true; mm.map = leadingMap();
   settingsBackup = { ...settings };
   settings.mode = mm.playlist.mode; settings.enemies = mm.playlist.size; settings.diff = mm.diff;
+  if (mm.playlist.mode === 'duel') settings.field = 'standard';
   $('#mmOverlay').hidden = true; $('#menu').hidden = true; $('#end').hidden = true; $('#pause').hidden = true; $('#hud').hidden = false;
   if (mm.map !== curMap || settings.field !== curField) loadMap(mm.map, settings.field);
   game.paused = false; $('#sb').textContent = 0; $('#sr').textContent = 0;
@@ -3804,7 +4348,7 @@ function netConnect(then) {
   let ws;
   try { ws = new WebSocket(url); } catch (e) { netStatus('That address is not valid. It should start with ws:// or wss://'); return; }
   net.ws = ws;
-  ws.onopen = () => { net.connected = true; nsend({ t: 'hello', name: profile.name, rating: profile.rating }); netStatus('Connected'); $('#netConnect').textContent = 'Connected'; if (then) then(); };
+  ws.onopen = () => { net.connected = true; nsend({ t: 'hello', name: profile.name, rating: profile.rating, kit: settings.loadout }); netStatus('Connected'); $('#netConnect').textContent = 'Connected'; if (then) then(); };
   ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } onNet(m); };
   ws.onclose = () => {
     const was = net.connected; net.connected = false; net.ws = null; $('#netConnect').textContent = 'Connect';
@@ -3817,10 +4361,10 @@ function netConnect(then) {
 function findNet() {
   profile.name = ($('#callsign').value || '').trim().slice(0, 16) || 'Operator'; saveProfile();
   netConnect(() => {
-    nsend({ t: 'hello', name: profile.name, rating: profile.rating });
-    const key = ['ranked', 'big'].includes(settings.playlist) ? settings.playlist : 'quick';
+    nsend({ t: 'hello', name: profile.name, rating: profile.rating, kit: settings.loadout });
+    const key = ['ranked', 'big', 'duel'].includes(settings.playlist) ? settings.playlist : 'quick';
     nsend({ t: 'queue', playlist: key });
-    mm = { online: true, phase: 'search', t0: performance.now(), playlist: { name: { quick: 'Quick play', ranked: 'Ranked', big: 'Big battle' }[key], ranked: key === 'ranked' } };
+    mm = { online: true, phase: 'search', t0: performance.now(), playlist: { name: { quick: 'Quick play', ranked: 'Ranked', big: 'Big battle', duel: '1v1 Duel' }[key], ranked: key === 'ranked' || key === 'duel' } };
     $('#mmOverlay').hidden = false; $('#mmSearch').hidden = false; $('#mmLobby').hidden = true;
     $('#mmTitle').textContent = `Finding ${mm.playlist.name} match`; $('#mmStatus').textContent = 'Joining the queue…';
     clearInterval(mmTimer);
@@ -3879,11 +4423,11 @@ function buildStart() {
   const pool = CALLSIGNS.filter(c => !M.players.some(p => p.name.toLowerCase() === c.toLowerCase())).sort(() => Math.random() - .5);
   for (const team of [0, 1]) {
     const hs = M.players.filter(p => p.team === team);
-    for (const p of hs) roster.push({ pid: p.id, name: p.name, team, kind: 'h', rating: p.rating });
+    for (const p of hs) roster.push({ pid: p.id, name: p.name, team, kind: 'h', rating: p.rating, kit: kitFor(p.kit) });
     for (let i = hs.length; i < M.team; i++) roster.push({ pid: 0, name: pool.pop() || 'Bot', team, kind: 'b', kit: KIT_ORDER[i % KIT_ORDER.length], rating: Math.round(avgR) });
   }
   const wa = Math.random() * TAU, ws = rand(.6, 2.6) * (M.map === 'woods' ? .6 : 1);
-  return { t: 'start', roster, map: M.map, field: M.team > 6 ? 'huge' : (settings.field || 'large'), diff: diffFor(avgR), size: M.team, wind: [r2(Math.cos(wa) * ws), r2(Math.sin(wa) * ws)], pl: M.playlist, ranked: M.ranked };
+  return { t: 'start', roster, map: M.map, field: M.team > 6 ? 'huge' : M.team === 1 ? 'standard' : (settings.field || 'large'), diff: diffFor(avgR), size: M.team, wind: [r2(Math.cos(wa) * ws), r2(Math.sin(wa) * ws)], pl: M.playlist, ranked: M.ranked };
 }
 function startNetGame(d) {
   if (netGame) return;
@@ -3953,7 +4497,7 @@ function netFollow(u, dt) {
   const ex = Math.min((performance.now() - s.at) / 1000, .25);
   const tx = s.x + s.vx * ex, tz = s.z + s.vz * ex, k = Math.min(1, dt * 10);
   if (Math.hypot(tx - u.x, tz - u.z) > 3) { u.x = tx; u.z = tz; } else { u.x += (tx - u.x) * k; u.z += (tz - u.z) * k; }
-  u.vx = s.vx; u.vz = s.vz; u.y = s.y || 0;
+  u.vx = s.vx; u.vz = s.vz; u.y = s.y || 0; u.proneK = s.pk || 0;
   u.ang = turnTo(u.ang, s.a, dt * 14); u.aimPitch = smooth(u.aimPitch, s.p, 10, dt);
   u.crouch = smooth(u.crouch, s.c, 10, dt); u.leanX = s.lx || 0; u.leanZ = s.lz || 0;
   u.weapon = s.w || 0; u.reloadTotal = 1; u.reloading = s.r > 0 ? 1 - s.r : 0; u.drawT = s.dr || 0; u.target = s.tg ? true : null;
@@ -3963,7 +4507,7 @@ function netTick(dt) {
   net.sendT -= dt;
   if (net.sendT <= 0) {
     net.sendT = .05;
-    if (player.alive) relay({ t: 'st', x: r2(player.x), y: r2(player.y), z: r2(player.z), a: r3(player.ang), p: r3(pl.pitch), c: r2(player.crouch), lx: r2(player.leanX), lz: r2(player.leanZ), vx: r2(player.vx), vz: r2(player.vz), w: slot, r: pl.reloading > 0 ? r2(1 - pl.reloading / pl.reloadT) : 0, dr: r2(pl.swapT), tg: pl.ads > .3 ? 1 : 0 });
+    if (player.alive) relay({ t: 'st', pk: r2(pl.proneK || 0), x: r2(player.x), y: r2(player.y), z: r2(player.z), a: r3(player.ang), p: r3(pl.pitch), c: r2(player.crouch), lx: r2(player.leanX), lz: r2(player.leanZ), vx: r2(player.vx), vz: r2(player.vz), w: slot, r: pl.reloading > 0 ? r2(1 - pl.reloading / pl.reloadT) : 0, dr: r2(pl.swapT), tg: pl.ads > .3 ? 1 : 0 });
   }
   if (net.host) {
     net.botT -= dt;
@@ -4016,12 +4560,12 @@ function netAbort(msg) {
 }
 $('#netUrl').value = store.get('server') || defaultServer();
 $('#netConnect').addEventListener('click', () => netConnect());
-$('#roomCreate').addEventListener('click', () => { profile.name = ($('#callsign').value || '').trim().slice(0, 16) || 'Operator'; saveProfile(); netConnect(() => { nsend({ t: 'hello', name: profile.name, rating: profile.rating }); nsend({ t: 'create' }); }); });
+$('#roomCreate').addEventListener('click', () => { profile.name = ($('#callsign').value || '').trim().slice(0, 16) || 'Operator'; saveProfile(); netConnect(() => { nsend({ t: 'hello', name: profile.name, rating: profile.rating, kit: settings.loadout }); nsend({ t: 'create' }); }); });
 $('#roomJoin').addEventListener('click', () => {
   const code = ($('#roomCode').value || '').trim().toUpperCase();
   if (code.length !== 4) { netStatus('Room codes are 4 letters.'); return; }
   profile.name = ($('#callsign').value || '').trim().slice(0, 16) || 'Operator'; saveProfile();
-  netConnect(() => { nsend({ t: 'hello', name: profile.name, rating: profile.rating }); nsend({ t: 'join', code }); });
+  netConnect(() => { nsend({ t: 'hello', name: profile.name, rating: profile.rating, kit: settings.loadout }); nsend({ t: 'join', code }); });
 });
 $('#practice').addEventListener('click', () => findMatch());
 

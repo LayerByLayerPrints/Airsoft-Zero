@@ -22,7 +22,8 @@ const MAPS = ['lumber', 'woods', 'village', 'desert'];
 const PLAYLISTS = {
   quick: { name: 'Quick play', min: 2, max: 8, team: 4, form: 8, ranked: false },
   ranked: { name: 'Ranked', min: 2, max: 10, team: 5, form: 12, ranked: true },
-  big: { name: 'Big battle', min: 2, max: 24, team: 12, form: 15, ranked: false }
+  big: { name: 'Big battle', min: 2, max: 24, team: 12, form: 15, ranked: false },
+  duel: { name: '1v1 Duel', min: 2, max: 2, team: 1, form: 0, ranked: true }
 };
 const MAX_ROOM = 10;
 // Voice chat connects players' browsers directly. A few strict networks need a TURN relay for that; set
@@ -55,8 +56,8 @@ const server = http.createServer((req, res) => {
 /* ---------- players ---------- */
 const wss = new WebSocketServer({ server, maxPayload: 32 * 1024 });
 const clients = new Map();
-const queues = { quick: [], ranked: [], big: [] };
-const forming = { quick: 0, ranked: 0, big: 0 };
+const queues = { quick: [], ranked: [], big: [], duel: [] };
+const forming = { quick: 0, ranked: 0, big: 0, duel: 0 };
 const rooms = new Map();
 let nextId = 1;
 
@@ -82,6 +83,7 @@ function handle(c, m) {
     case 'hello':
       c.name = cleanName(m.name);
       c.rating = Math.max(0, Math.min(4000, Math.round(Number(m.rating) || 1000)));
+      c.kit = typeof m.kit === 'string' ? m.kit.slice(0, 12) : 'aeg';
       break;
     case 'queue': {
       if (!PLAYLISTS[m.playlist]) return send(c, { t: 'error', msg: 'Unknown playlist.' });
@@ -156,7 +158,7 @@ function startMatch(room, pl) {
   room.host = room.players.reduce((a, b) => (b.rtt < a.rtt ? b : a));
   room.state = 'play';
   const map = MAPS[Math.floor(Math.random() * MAPS.length)];
-  const players = room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating, team: team.get(p) }));
+  const players = room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating, team: team.get(p), kit: p.kit || 'aeg' }));
   for (const p of room.players) send(p, { t: 'match', code: room.code, you: p.id, host: room.host.id, playlist: pl.name, ranked: pl.ranked, team: pl.team, map, players });
   console.log(`match ${room.code}: ${pl.name}, ${players.length} players, host ${room.host.name}`);
 }
