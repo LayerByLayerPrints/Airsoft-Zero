@@ -12,26 +12,21 @@ A first-person airsoft game in the browser, with online matchmaking against real
 3. The server groups players into a match, balances the two teams by rating and picks the player with the best connection to the server as host.
 4. The host's browser runs the bots, BB physics and hit detection. Every other player sends their movement and shots to the host, and gets back the bots and the hits. AI fills any empty slots.
 
-## Voice chat
+## Voice chat and parties
 
-Online matches have open-mic voice chat. The browser asks for the microphone when a match starts.
+Voice is open mic, both in matches and in a party, including while you sit on the home screen. The browser asks for the microphone the first time.
 
-- Your teammates hear you all the time over the radio, wherever they are.
+- In a party, everyone in it hears everyone.
+- In a match, your team hears you all the time over the radio.
 - Enemies hear your voice only within about 15 m, from your direction.
-- Press **M** to mute yourself. Players who are talking glow on the roster.
+- Press **M** to mute yourself. The party bar on the home screen has a Mute button too.
 - To turn voice off, go to **Matchmaking → Voice chat → Off**.
+
+Voice is carried by the game server itself, so it works on any network that can play. No extra relay or settings are needed. It uses about 16 KB/s per person while they're talking, and nothing while they're quiet.
 
 Voice needs the game opened over **https** (like your Render address) or **localhost**. Browsers block the microphone on plain `http://192.168…` addresses, so friends on your Wi-Fi can hear others but can't talk unless they use the https link.
 
-Audio goes directly between players' browsers using WebRTC. A free Google STUN server helps them find each other. A few strict networks, such as some school or work Wi-Fi and some mobile hotspots, block direct connections. For those, add a TURN relay by setting `TURN_URL`, `TURN_USER` and `TURN_PASS` on the server. In Render these go under **Environment**. Metered.ca has a free tier.
-
-There are some limits:
-
-- If the host closes their tab, the match ends for everyone. If anyone else leaves, AI takes their slot.
-- Keep the host's tab in the foreground. Browsers slow down background tabs, which slows the match for everyone.
-- Ratings are stored in each player's browser, so they aren't protected against cheating. That's fine with friends, but not for a public ladder.
-
-Online play doesn't work inside a claude.ai artifact page, because those pages block network connections. Open the game from your server's address instead.
+**Parties:** **Create private room** starts a party, and friends join with its 4-letter code. The party stays together between matches. Its leader starts matches and can kick people, and the first people to join play on the leader's side, with AI filling the empty slots. **Back to menu** keeps you in the party; **Leave party** takes you out.
 
 ## Play on your own computer or home network
 

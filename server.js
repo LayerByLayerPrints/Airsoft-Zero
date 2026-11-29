@@ -61,6 +61,14 @@ const forming = { quick: 0, ranked: 0, big: 0, duel: 0 };
 const rooms = new Map();
 let nextId = 1;
 
+// Voice goes through the server so it works on any network. Everyone in the same party or match hears it;
+// the game decides who hears what (team radio, enemies only up close). Capped at about 40 KB/s per talker.
+function voiceRelay(c, raw) {
+  const room = c.room; if (!room || raw.length < 8 || raw.length > 4096) return;
+  c.vb = (c.vb || 0) + raw.length; if (c.vb > 40000) return;
+  const out = Buffer.allocUnsafe(raw.length + 2); out[0] = (c.id >> 8) & 255; out[1] = c.id & 255; raw.copy(out, 2);
+  for (const p of room.players) if (p !== c && p.ws.readyState === 1) p.ws.send(out, { binary: true });
+}
 const send = (c, m) => { if (c.ws.readyState === 1) c.ws.send(JSON.stringify(m)); };
 const cleanName = s => String(s || '').replace(/[<>&"'`]/g, '').trim().slice(0, 16) || 'Operator';
 
@@ -69,7 +77,8 @@ wss.on('connection', ws => {
   clients.set(c.id, c);
   send(c, { t: 'welcome', id: c.id, online: clients.size, ice: ICE });
   ws.on('pong', () => { c.alive = true; c.rtt = Date.now() - c.pingAt; });
-  ws.on('message', raw => {
+  ws.on('message', (raw, isBinary) => {
+    if (isBinary) return voiceRelay(c, raw);
     if (++c.msgs > 400) return; // flood guard, reset every second
     let m; try { m = JSON.parse(raw); } catch (e) { return; }
     if (m && typeof m.t === 'string') handle(c, m);
@@ -94,7 +103,7 @@ function handle(c, m) {
     case 'unqueue': unqueue(c); break;
     case 'create': {
       unqueue(c); leaveRoom(c);
-      const room = newRoom([c], 'private'); room.host = c;
+      const room = newRoom([c], 'private'); room.host = c; room.owner = c;
       roomUpdate(room);
       break;
     }
@@ -110,10 +119,17 @@ function handle(c, m) {
     }
     case 'startRoom': {
       const room = c.room;
-      if (room && room.kind === 'private' && room.state === 'lobby' && room.host === c) startMatch(room, { name: 'Private match', team: Math.max(4, Math.ceil(room.players.length / 2)), ranked: false });
+      if (room && room.kind === 'private' && room.state === 'lobby' && room.owner === c) startMatch(room, { name: 'Private match', team: Math.max(4, Math.ceil(room.players.length / 2)), ranked: false });
       break;
     }
     case 'leaveRoom': leaveRoom(c); break;
+    case 'kick': {
+      const room = c.room;
+      if (!room || room.kind !== 'private' || room.owner !== c || room.state !== 'lobby') return;
+      const t = room.players.find(p => p.id === m.id); if (!t || t === c) return;
+      leaveRoom(t); send(t, { t: 'kicked', by: c.name });
+      break;
+    }
     case 'relay': {
       const room = c.room;
       if (!room || room.state !== 'play' || !m.d) return;
@@ -125,7 +141,11 @@ function handle(c, m) {
     }
     case 'over': {
       const room = c.room;
-      if (room && room.host === c) { room.state = 'done'; for (const p of room.players) p.room = null; rooms.delete(room.code); }
+      if (room && room.host === c) {
+        // a party goes back to its lobby together; a matchmade room breaks up
+        if (room.kind === 'private') { room.state = 'lobby'; roomUpdate(room); }
+        else { room.state = 'done'; for (const p of room.players) p.room = null; rooms.delete(room.code); }
+      }
       break;
     }
   }
@@ -144,17 +164,16 @@ function newRoom(players, kind) {
   return room;
 }
 function roomUpdate(room) {
-  const msg = { t: 'room', code: room.code, host: room.host.id, players: room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating })) };
+  const msg = { t: 'room', code: room.code, host: (room.owner || room.host).id, players: room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating })) };
   for (const p of room.players) send(p, msg);
 }
 // split players into two teams with close total rating, pick the best-connected player as host, pick a field
 function startMatch(room, pl) {
-  const sorted = [...room.players].sort((a, b) => b.rating - a.rating);
-  const sum = [0, 0], count = [0, 0], team = new Map();
-  for (const p of sorted) {
-    const t = count[0] >= pl.team ? 1 : count[1] >= pl.team ? 0 : (sum[0] <= sum[1] ? 0 : 1);
-    team.set(p, t); sum[t] += p.rating; count[t]++;
-  }
+  const team = new Map();
+  if (pl.ranked || pl.team === 1) {
+    const sorted = [...room.players].sort((a, b) => b.rating - a.rating), sum = [0, 0], count = [0, 0];
+    for (const p of sorted) { const t = count[0] >= pl.team ? 1 : count[1] >= pl.team ? 0 : (sum[0] <= sum[1] ? 0 : 1); team.set(p, t); sum[t] += p.rating; count[t]++; }
+  } else room.players.forEach((p, i) => team.set(p, i < pl.team ? 0 : 1));
   room.host = room.players.reduce((a, b) => (b.rtt < a.rtt ? b : a));
   room.state = 'play';
   const map = MAPS[Math.floor(Math.random() * MAPS.length)];
@@ -167,14 +186,16 @@ function leaveRoom(c) {
   c.room = null;
   room.players = room.players.filter(p => p !== c);
   if (!room.players.length) { rooms.delete(room.code); return; }
+  if (room.owner === c) room.owner = room.players[0];
   if (room.state === 'play') {
     if (room.host === c) {
-      // the host's browser was running the match, so it cannot continue
-      for (const p of room.players) { send(p, { t: 'hostLeft' }); p.room = null; }
-      rooms.delete(room.code);
+      // the host's browser was running the match, so it cannot continue; a party stays together in its lobby
+      for (const p of room.players) send(p, { t: 'hostLeft' });
+      if (room.kind === 'private') { room.state = 'lobby'; room.host = room.owner; roomUpdate(room); }
+      else { for (const p of room.players) p.room = null; rooms.delete(room.code); }
     } else for (const p of room.players) send(p, { t: 'left', id: c.id, name: c.name });
   } else {
-    if (room.host === c) room.host = room.players[0];
+    if (room.host === c) room.host = room.owner || room.players[0];
     roomUpdate(room);
   }
 }
@@ -212,7 +233,7 @@ setInterval(() => {
     } else forming[key] = 0;
     for (const c of q) send(c, { t: 'queue', playlist: key, searching: q.length, online: clients.size, startsIn: forming[key] ? Math.max(0, Math.ceil((forming[key] - now) / 1000)) : null, waited: Math.floor((now - c.queuedAt) / 1000) });
   }
-  for (const c of clients.values()) c.msgs = 0;
+  for (const c of clients.values()) { c.msgs = 0; c.vb = 0; }
 }, 1000);
 
 // drop connections that stop answering pings

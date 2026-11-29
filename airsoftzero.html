@@ -145,6 +145,13 @@ button{font:inherit;color:inherit}
 .history li.empty{display:block;color:var(--muted)}
 .w{color:#86d97f;font-weight:700}.l{color:var(--red);font-weight:700}
 .mmcard{width:min(780px,100%)}
+#nameOverlay{z-index:50}
+.namecard{width:min(520px,100%)}
+.namecard h2{margin:0;font-family:var(--display);font-weight:400;font-size:clamp(30px,5vw,44px);line-height:1}
+.namecard p{margin:0}
+.namerow{display:flex;gap:8px}
+.namerow input{flex:1 1 auto;min-width:0;font-size:20px;padding:10px 12px}
+#nameMsg.bad{color:var(--red)}
 .mmcard h2{margin:0;font-family:var(--display);font-weight:400;font-size:clamp(32px,5vw,48px);line-height:1}
 #mmSearch{display:grid;gap:16px;justify-items:center;text-align:center}
 #mmClock{font-family:var(--display);font-weight:400;font-size:34px;font-variant-numeric:tabular-nums}
@@ -179,6 +186,15 @@ button{font:inherit;color:inherit}
 #lockHint{position:absolute;left:50%;top:62%;transform:translateX(-50%);font-size:18px;font-weight:700;background:var(--panel);padding:6px 14px;border-radius:2px;border:1px solid var(--rag)}
 #mic{position:absolute;left:calc(16px + env(safe-area-inset-left,0px));bottom:calc(84px + env(safe-area-inset-bottom,0px));display:flex;align-items:center;gap:6px;font-size:13px;font-weight:700;background:var(--panel);border:1px solid var(--line);border-radius:2px;padding:3px 9px;color:var(--muted)}
 #mic svg{width:15px;height:15px}
+#partyBar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:3px;background:rgba(255,255,255,.03)}
+#partyBar b{font-family:var(--cond);letter-spacing:.06em;text-transform:uppercase;margin-right:auto}
+#partyBar button{padding:6px 10px;font-size:13px}
+.partymic{font-size:13px;font-weight:600;opacity:.85}
+.partymic[data-state="talk"]{color:#86d97f;opacity:1}
+.partymic[data-state="muted"],.partymic[data-state="blocked"]{color:var(--rag)}
+#lobBlue li.talk{box-shadow:inset 3px 0 0 #86d97f}
+#lobBlue .kick{margin-right:8px;padding:2px 8px;font-size:12px;background:transparent;border:1px solid var(--line);color:var(--fg);border-radius:2px;cursor:pointer}
+#lobBlue .kick:hover{border-color:var(--red);color:var(--red)}
 #mic[data-state="on"]{color:var(--fg)}
 #mic[data-state="talk"]{color:#86d97f;border-color:#86d97f}
 #mic[data-state="muted"],#mic[data-state="blocked"]{color:var(--red);border-color:var(--red)}
@@ -211,6 +227,7 @@ button{font:inherit;color:inherit}
 
 <div id="menu" class="overlay">
   <div class="card">
+    <div id="partyBar" hidden><b id="partyLbl">Party</b><span id="partyMic" class="partymic"></span><button type="button" class="ghost" id="partyMute">Mute</button><button type="button" class="ghost" id="partyOpen">Open party</button><button type="button" class="ghost" id="partyLeave">Leave</button></div>
     <div class="brand">
       <h1 aria-label="Airsoft Zero"><span class="az-top" aria-hidden="true">Airsoft</span><span class="az-main" aria-hidden="true">ZER<span class="reticle"></span></span></h1>
       <p>First-person airsoft with real BB ballistics, magnified optics, AI squads and online matchmaking. Zero your sights, call your hits, clear the field.</p>
@@ -351,6 +368,15 @@ button{font:inherit;color:inherit}
     <div class="row2"><button type="button" class="go" id="again">Play again</button><button type="button" class="ghost" id="toMenu">Change setup</button></div>
   </div>
 </div>
+<div id="nameOverlay" class="overlay" hidden>
+  <div class="card namecard" role="dialog" aria-modal="true" aria-labelledby="nameTitle">
+    <h2 id="nameTitle">Choose your callsign</h2>
+    <p class="muted">This is the name other players see in matches, on the scoreboard and in the kill feed. You can change it later in Matchmaking.</p>
+    <div class="namerow"><input id="nameInput" maxlength="16" autocomplete="off" spellcheck="false" aria-label="Callsign" placeholder="Enter a callsign"><button type="button" class="ghost" id="nameGen">Generate</button></div>
+    <p class="muted" id="nameMsg" aria-live="polite">2 to 16 characters: letters, numbers, spaces, - and _</p>
+    <button type="button" class="go" id="nameGo">Continue</button>
+  </div>
+</div>
 <div id="mmOverlay" class="overlay" hidden>
   <div class="card mmcard">
     <div id="mmSearch">
@@ -367,7 +393,7 @@ button{font:inherit;color:inherit}
         <div><h3 class="tc-r">Red</h3><ol id="lobRed"></ol></div>
       </div>
       <div id="voteWrap"><h3 class="mmh">Vote for the field</h3><div class="votes" id="votes"></div></div>
-      <div class="lobbyfoot"><button type="button" class="go" id="deploy">Deploy</button><span class="muted" id="deployClock" aria-live="polite"></span><button type="button" class="ghost" id="mmLeave">Leave lobby</button></div>
+      <div class="lobbyfoot"><button type="button" class="go" id="deploy">Deploy</button><span class="muted" id="deployClock" aria-live="polite"></span><button type="button" class="ghost" id="mmHide" hidden>Back to menu</button><span id="lobbyMic" class="partymic" hidden></span><button type="button" class="ghost" id="mmLeave">Leave lobby</button></div>
     </div>
   </div>
 </div>
@@ -1102,8 +1128,8 @@ function outpost(t) {
     const cx = x + nx * (half - th / 2), cz = z + nz * (half - th / 2), alongX = nz !== 0;
     const seg = (a, b, y0, h) => { const m = (a + b) / 2, L = b - a; if (alongX) put(x + m, cz, L, th, h, y0); else put(cx, z + m, th, L, h, y0); };
     const ladderSide = nx === sgn;
-    if (ladderSide) { seg(-half, -.35, F, F + .25); seg(.35, half, F, F + .25); } else seg(-half, half, F, F + .25);
-    seg(-half, -half + .3, F + .25, F + 1.7); seg(half - .3, half, F + .25, F + 1.7);
+    if (ladderSide) { seg(-half, -.35, F, F + .12); seg(.35, half, F, F + .12); } else seg(-half, half, F, F + .12);
+    seg(-half, -half + .3, F + .12, F + 1.7); seg(half - .3, half, F + .12, F + 1.7);
     seg(-half, half, F + 1.7, F + 2.1);
   }
   put(x, z, 2.9, 2.9, F + 2.25, F + 2.1);
@@ -1224,7 +1250,7 @@ function loadMap(id, field) {
   buildBoxGrid(); buildNav();
   if (W) { scene.remove(W); W.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
   W = new THREE.Group(); scene.add(W);
-  const th = THEMES[id]; applyTheme(th); buildWorld(th, id); buildRange();
+  const th = THEMES[id]; applyTheme(th); if (GHILLIE_MATS.length) ghillieTheme(id === 'range' ? 'lumber' : id); buildWorld(th, id); buildRange();
   for (const b of bbs) b.on = false;
   litterN = 0; litterI = 0; litter.count = 0;
 }
@@ -1618,7 +1644,7 @@ function collide(u) {
 }
 // spawn formation: up to 8 abreast, extra rows behind
 function spawnSpot(team, k) {
-  const row = Math.floor(k / 8), col = k % 8, z = (col % 2 ? 1 : -1) * Math.ceil(col / 2) * 2.3;
+  const row = Math.floor(k / 8), col = k % 8, z = (col % 2 ? 1 : -1) * Math.ceil(col / 2) * Math.min(3.2, (HZ * 2 - 6) / 8);
   let x = -(HX - 2.8) + row * 2.2, zz = z;
   for (let t = 0; t < 12 && !freeAt(x, zz); t++) zz += (t % 2 ? -1 : 1) * (t + 1) * .5;
   return team ? { x: -x, z: -zz } : { x, z: zz };
@@ -2059,7 +2085,9 @@ function frameWrist(fr, gunPos, gunQ, out) { return out.copy(fr.Y).multiplyScala
 
 // ghillie suit: hundreds of frayed jute strips hung off the body
 const STRAND_GEO = (() => { const g = new THREE.PlaneGeometry(.036, 1, 1, 3); g.translate(0, -.5, 0); const p = g.attributes.position; for (let i = 0; i < p.count; i++) p.setZ(i, p.getY(i) * p.getY(i) * .18); g.computeVertexNormals(); return g; })();
-let GHILLIE_MATS = [], GHILLIE_FRINGE = null;
+let GHILLIE_MATS = [], GHILLIE_FRINGE = null, GHILLIE_SHELL = null;
+// a shaggy outer layer that fills the gaps between strips so no solid camo shows through
+const shell = (parent, r, h, y, sx, sz) => { const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.08, h, 14, 2, true), GHILLIE_SHELL); m.position.y = y; m.scale.set(sx || 1, 1, sz || 1); m.castShadow = true; parent.add(m); return m; };
 const shag = limb => { const f = new THREE.Mesh(limb.geometry, GHILLIE_FRINGE); f.scale.set(1.5, 1, 1.5); f.userData.dyn = true; limb.add(f); };
 function buildGhillie() {
   const c = mkCanvas(32, 128), x = c.getContext('2d');
@@ -2068,7 +2096,10 @@ function buildGhillie() {
   const t = new THREE.CanvasTexture(c);
   const ft = t.clone(); ft.wrapS = ft.wrapT = THREE.RepeatWrapping; ft.repeat.set(7, 1); ft.needsUpdate = true;
   GHILLIE_FRINGE = new THREE.MeshStandardMaterial({ color: 0x77704c, map: ft, alphaTest: .4, side: THREE.DoubleSide, roughness: 1 });
-  GHILLIE_MATS = [0x6b6a45, 0x55502f, 0x7c6d48, 0x3f4a2a, 0x8a7b55].map(col => new THREE.MeshStandardMaterial({ color: col, map: t, alphaTest: .4, side: THREE.DoubleSide, roughness: 1 }));
+  const SHELL_T = ft.clone(); SHELL_T.repeat.set(10, 2); SHELL_T.needsUpdate = true;
+  GHILLIE_SHELL = new THREE.MeshStandardMaterial({ color: 0x6f6a48, map: SHELL_T, alphaTest: .45, side: THREE.DoubleSide, roughness: 1 });
+  const sway = m => { m.onBeforeCompile = sh => { sh.uniforms.uGT = grassU.uTime; sh.vertexShader = 'uniform float uGT;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n  float gw = 1.0 - uv.y; gw *= gw; transformed.x += sin(uGT * 2.1 + position.y * 9.0 + position.x * 13.0 + position.z * 5.0) * .03 * gw; transformed.z += cos(uGT * 1.7 + position.x * 11.0 + position.z * 7.0) * .03 * gw;'); }; return m; };
+  GHILLIE_MATS = [0x6b6a45, 0x55502f, 0x7c6d48, 0x3f4a2a, 0x8a7b55].map(col => new THREE.MeshStandardMaterial({ color: col, map: t, alphaTest: .4, side: THREE.DoubleSide, roughness: 1 })).map(sway);
 }
 // hang strips from points on an ellipse around a body part: [y range, radius x/z, count, length range, keep-out arc around the face]
 function strands(parent, n, place) {
@@ -2107,19 +2138,19 @@ function makeSoldier(team, kitKey, self) {
   for (const x of [-.13, -.075]) { M(Bx(.035, .1, .045), T.carrier, hips, [x, .02, .11]); M(Bx(.028, .035, .03), MAT.polymer, hips, [x, .075, .11]); }
   M(Bx(.035, .07, .03), MAT.polymer, hips, [.12, .03, .105]);
   if (gunner) M(Bx(.13, .12, .08), T.carrier, hips, [.13, -.02, .06]);              // spare box-mag pouch
-  if (ghillie) strands(hips, 46, ring(0, -.02, -.01, .17, .13, -.04, .06, .22, .36));
+  if (ghillie) { strands(hips, 70, ring(0, -.02, -.01, .17, .13, -.04, .06, .22, .4)); shell(hips, .19, .26, -.06, 1, .8); }
   const leg = side => {
     const thigh = new THREE.Group(); thigh.position.set(side * .092, -.06, 0); hips.add(thigh);
     M(THIGH_GEO, T.camo, thigh);
     M(Bx(.03, .13, .11), T.camo, thigh, [side * .087, -.22, .0]);
     if (side > 0 && !ghillie) { M(Bx(.05, .17, .1), MAT.polymer, thigh, [.1, -.18, 0]); M(Bx(.032, .07, .035), MAT.polymer, thigh, [.1, -.06, -.025], [-.2, 0, 0]); M(Bx(.012, .03, .13), T.carrier, thigh, [.08, -.26, 0]); }
-    if (ghillie) strands(thigh, 32, ring(0, 0, 0, .1, .1, -.36, -.04, .14, .26));
+    if (ghillie) { strands(thigh, 46, ring(0, 0, 0, .1, .1, -.36, -.04, .14, .28)); shell(thigh, .1, .38, -.2); }
     const knee = new THREE.Group(); knee.position.y = -.44; thigh.add(knee);
     M(Sp(.06, 12, 8), T.camo, knee, 0, 0, [1, 1, 1.05]);
     M(SHIN_GEO, T.camo, knee);
     M(Bx(.1, .12, .05), KNEEPAD, knee, [0, -.02, .062]);
     M(Cy(.07, .07, .025, 12, true), KNEEPAD, knee, [0, -.02, -.005]);
-    if (ghillie) strands(knee, 22, ring(0, 0, 0, .075, .075, -.28, -.04, .12, .22));
+    if (ghillie) { strands(knee, 32, ring(0, 0, 0, .075, .075, -.28, -.04, .12, .24)); shell(knee, .078, .34, -.2); }
     const ankle = new THREE.Group(); ankle.position.y = -.42; knee.add(ankle);
     M(Cy(.058, .064, .15, 12), T.boot, ankle, [0, .01, -.005]);
     M(Bx(.1, .075, .19), T.boot, ankle, [0, -.07, .045]);
@@ -2160,8 +2191,8 @@ function makeSoldier(team, kitKey, self) {
   }
   for (const s of [-1, 1]) M(Sp(.074, 14, 10), T.camo, spine, [s * .198, .455, 0], 0, [1.05, 1.12, 1]);
   if (ghillie) {
-    strands(spine, 150, ring(0, 0, -.01, .21, .15, .06, .52, .2, .42));
-    strands(spine, 60, () => { const s = Math.random() < .5 ? -1 : 1; return [s * rand(.12, .24), .48 + rand(0, .04), rand(-.08, .08), rand(.2, .38)]; });
+    strands(spine, 240, ring(0, 0, -.01, .21, .15, .06, .52, .2, .44)); shell(spine, .225, .5, .28, 1.05, .8);
+    strands(spine, 90, () => { const s = Math.random() < .5 ? -1 : 1; return [s * rand(.12, .24), .48 + rand(0, .04), rand(-.08, .08), rand(.2, .38)]; });
   } else if (veil) strands(spine, 60, () => { const s = Math.random() < .5 ? -1 : 1; return [s * rand(.06, .24), .46 + rand(0, .05), rand(-.12, .05), rand(.15, .3)]; });
   // neck and head
   const neck = new THREE.Group(); neck.position.y = .52; spine.add(neck);
@@ -2194,7 +2225,8 @@ function makeSoldier(team, kitKey, self) {
     M(new THREE.SphereGeometry(.122, 18, 10, 0, TAU, 0, Math.PI * .5), T.camo, head, [0, .035, -.01], 0, [1, .85, 1.05]);
     M(new THREE.CylinderGeometry(.18, .18, .01, 22), T.camo, head, [0, .04, -.01]);
     M(new THREE.CylinderGeometry(.124, .124, .02, 18, 1, true), T.tape, head, [0, .05, -.01]);
-    strands(head, ghillie ? 80 : 44, ring(0, .03, -.01, .14, .15, -.02, .1, ghillie ? .16 : .12, ghillie ? .34 : .22, true));
+    strands(head, ghillie ? 130 : 44, ring(0, .03, -.01, .14, .15, -.02, .1, ghillie ? .16 : .12, ghillie ? .38 : .22, true));
+    if (ghillie) strands(head, 26, () => [rand(-.09, .09), .07 + rand(0, .02), .1 + rand(0, .04), rand(.1, .2)]);   // veil over the face
   } else {
     M(new THREE.SphereGeometry(.13, 22, 12, 0, TAU, 0, Math.PI * .46), T.helmet, head, [0, .03, -.01], 0, [1, .95, 1.08]);
     M(new THREE.CylinderGeometry(.133, .133, .022, 22, 1, true), T.tape, head, [0, .064, -.01], 0, [1, 1, 1.08]);
@@ -2231,13 +2263,15 @@ function makeSoldier(team, kitKey, self) {
 /* ================= units ================= */
 let units = [], player = null;
 const height = u => lerp(1.78 - .53 * u.crouch, .45, u.proneK || 0);
-const eyeY = u => lerp(1.64 - .54 * u.crouch, .4, u.proneK || 0);
+const eyeY = u => { const base = 1.64 - .54 * u.crouch, p = u.proneK || 0; if (!p) return base; const kneel = Math.min(base, .95); return p < .45 ? lerp(base, kneel, ease(p / .45)) : lerp(kneel, u.proneEye || .3, ease((p - .45) / .55)); };
 // your own body in first person: legs, boots, torso and kit stay; the head and neck are hidden so they do not block the
 // camera, and the arms and gun are the first-person ones
 function selfRig(r) {
   r.head.visible = false; if (r.head.parent) r.head.parent.visible = false;
   // the pelvis and belt sit right under your eyes and would hide your legs; the legs, torso and kit stay
   for (const c of r.hips.children) if (c.isMesh) c.visible = false;
+  // ghillie strips on your own shoulders and chest would hang right in front of the camera; the veil covers that job
+  r.root.traverse(c => { if (c.isMesh && (GHILLIE_MATS.includes(c.material) || (c.material === GHILLIE_SHELL && c.parent !== r.L.thigh && c.parent !== r.L.knee && c.parent !== r.R.thigh && c.parent !== r.R.knee))) c.visible = false; });
   for (const k of ['upL', 'foL', 'upR', 'foR', 'elL', 'elR', 'handL', 'handR', 'rag']) if (r[k]) r[k].visible = false;
   for (const gm of r.guns) gm.g.visible = false;
   if (r.marker) r.marker.visible = false;
@@ -3416,7 +3450,7 @@ function perceive(b) {
     if (e.team === b.team || !e.alive) continue;
     const dx = e.x - b.x, dz = e.z - b.z, d = Math.hypot(dx, dz);
     // crouched, still and camouflaged targets are much harder to pick out at range
-    const still = Math.hypot(e.vx, e.vz) < .5, stealth = (e.crouch > .5 ? .75 : 1) * (still ? .85 : 1) * (e.ghillie && still ? .45 : 1);
+    const still = Math.hypot(e.vx, e.vz) < .5, stealth = (e.crouch > .5 ? .75 : 1) * (still ? .85 : 1) * (e.ghillie ? (still ? ((e.proneK || 0) > .5 ? .22 : .4) : .8) : 1) * ((e.proneK || 0) > .5 ? .7 : 1);
     if (d > D.view * K.view * stealth) continue;
     const da = Math.abs(angWrap(Math.atan2(dz, dx) - b.ang));
     if (da > 1.25 && d > 6) continue;
@@ -3431,7 +3465,7 @@ function perceive(b) {
     b.searchPos = { x: best.x, z: best.z }; b.searchT = game.time;
     teamIntel[b.team] = { x: best.x, z: best.z, t: game.time };
     if (b.team === myTeam) best.spottedT = game.time;
-  } else if (b.target) { b.target = null; b.lostT = game.time; b.suppFireT = (b.weapon ? b.pammo : b.ammo) > 15 && !K.semiGap && !b.fpos && Math.random() < .7 ? rand(.6, 1.4) : 0; }
+  } else if (b.target) { b.target = null; b.lostT = game.time; b.suppFireT = (b.weapon ? b.pammo : b.ammo) > 15 && !K.semiGap && !b.fpos && (b.kitKey === 'lmg' || Math.random() < .7) ? (b.kitKey === 'lmg' || (b.ft && b.ft.task === 'support') ? rand(2.5, 4.5) : rand(.6, 1.4)) : 0; }
 }
 // airsoft guns are quiet but not silent: bots within earshot get a rough bearing on whoever fired
 function hearShot(s) {
@@ -3515,14 +3549,17 @@ function formTeams() {
     const squads = bots.filter(b => b.kitKey !== 'sniper');
     for (const b of bots) b.ft = null;
     let n = 0;
-    for (let i = 0; i < squads.length; i += 4, n++) {
-      const ft = { id: n, team, members: squads.slice(i, i + 4), task: n % 2 ? 'flank' : 'assault', side: n % 4 < 2 ? 1 : -1 };
-      for (const m of ft.members) m.ft = ft;
-    }
+    // fireteams of three, so a team spreads over more of the field; every other team carries the support guns
+    const size = squads.length > 6 ? 3 : 4, nT = Math.ceil(squads.length / size);
+    const sorted = squads.slice().sort((a, b) => (a.kitKey === 'lmg' || a.kitKey === 'dmr' ? 0 : 1) - (b.kitKey === 'lmg' || b.kitKey === 'dmr' ? 0 : 1));
+    const teams = Array.from({ length: nT }, (_, k) => ({ id: k, team, members: [], task: ['assault', 'flank', 'support', 'flank'][k % 4], side: k % 4 === 1 ? 1 : -1, lanes: Math.max(2, Math.min(4, nT)) }));
+    sorted.forEach((b, i) => teams[i % nT].members.push(b));
+    for (const ft of teams) for (const m of ft.members) m.ft = ft;
+    n = nT;
   }
 }
 const ftLeader = ft => ft.members.find(m => m.alive);
-const SLOT_OFF = [[-3, -2.6], [-3, 2.6], [-6, 0], [-6, -4.5]];
+const SLOT_OFF = [[-4.5, -5], [-4.5, 5], [-9, 0], [-9, -9]];
 function slotFor(b, lead) {
   const mates = b.ft.members.filter(m => m.alive && m !== lead), k = Math.max(0, mates.indexOf(b));
   const off = SLOT_OFF[k % SLOT_OFF.length], fa = lead.ang, fx = Math.cos(fa), fz = Math.sin(fa);
@@ -3539,13 +3576,16 @@ function pickGoal(b) {
       gz = clamp(ti.z + ft.side * Math.min(16, HZ * .5), -HZ + 3, HZ - 3); gx = ti.x - sgn * 6;
       if (Math.hypot(b.x - gx, b.z - gz) < 6) { gx = ti.x; gz = ti.z; }
       else if (!b.flankCalled) { b.flankCalled = true; callout(b, `Flanking ${gz < 0 ? 'north' : 'south'}!`); }
+    } else if (ft && ft.task === 'support') {
+      // the support team holds back at range with a view of the contact and keeps it under fire
+      gx = ti.x - sgn * rand(15, 24); gz = ti.z + rand(-7, 7);
     }
     const a = b.seed + Math.random(), r = rand(2, 5);
     const g = { x: clamp(gx + Math.cos(a) * r, -HX + 2, HX - 2), z: clamp(gz + Math.sin(a) * r, -HZ + 2, HZ - 2) };
     if (freeAt(g.x, g.z)) return g;
   }
   // no contact: push the team's front line forward as the round goes on, so big fields still meet in the middle and then press on
-  const laneZ = ft ? (ft.id % 3 - 1) * HZ * .55 : (b.role - .5) * HZ * 1.2;
+  const laneZ = ft ? ((ft.id % ft.lanes) - (ft.lanes - 1) / 2) * (HZ * 1.6 / ft.lanes) : (b.role - .5) * HZ * 1.2;
   const prog = clamp((ROUND_TIME - game.roundT) / (ROUND_TIME * .4), 0, 1);
   const f = lerp(.05, .9, prog) - (b.kitKey === 'dmr' ? .25 : 0), xc = sgn * (f * HX - (1 - f) * HX * .15);
   return randomFreePoint(clamp(xc - .14 * HX, -HX + 3, HX - 3), clamp(xc + .14 * HX, -HX + 3, HX - 3), clamp(laneZ - HZ * .22, -HZ + 3, HZ - 3), clamp(laneZ + HZ * .22, -HZ + 3, HZ - 3));
@@ -3694,7 +3734,13 @@ function updateBot(b, dt) {
           b.hopping = false;
           // with the enemy about, move in bounds from one piece of cover to the next
           if (recent && Math.hypot(g.x - b.x, g.z - b.z) > 14) { const hop = coverHop(b, g, ti); if (hop) { g = hop; b.hopping = true; } }
-          b.path = findPath(b.x, b.z, g.x, g.z); b.pi = 0; if (!b.path) b.holdT = .5;
+          b.path = findPath(b.x, b.z, g.x, g.z); b.pi = 0;
+          // a goal that can't be reached: after a few tries, move somewhere reachable nearby instead of waiting forever
+          if (!b.path) {
+            b.pathFails = (b.pathFails || 0) + 1; b.holdT = .5;
+            if (b.pathFails >= 3) for (let k = 0; k < 12 && !b.path; k++) { const a = Math.random() * TAU, r = rand(4, 12), nx = clamp(b.x + Math.cos(a) * r, -HX + 2, HX - 2), nz = clamp(b.z + Math.sin(a) * r, -HZ + 2, HZ - 2); if (freeAt(nx, nz)) { b.path = findPath(b.x, b.z, nx, nz); b.pi = 0; } }
+            if (b.path) { b.pathFails = 0; b.holdT = 0; }
+          } else b.pathFails = 0;
         }
         mv = followPath(b);
         speed = recent ? (b.hopping ? 5 : 3.1) : 4.2;
@@ -3714,7 +3760,21 @@ function updateBot(b, dt) {
     if (speed > 2 && Math.hypot(b.x - b.lastX, b.z - b.lastZ) < .4) { b.path = null; if (b.state === 'cover') b.state = 'advance'; if (b.peekPhase === 'move') b.fpos = null; if (lone) b.ow = null; }
     b.stuckT = 0; b.lastX = b.x; b.lastZ = b.z;
   }
+  {
+    let sx = 0, sz = 0;
+    for (const o of units) {
+      if (o === b || !o.alive || o.team !== b.team) continue;
+      const dx = b.x - o.x, dz = b.z - o.z, d = Math.hypot(dx, dz);
+      if (d < 4.5 && d > 1e-3) { const w = (4.5 - d) / 4.5; sx += dx / d * w; sz += dz / d * w; }
+    }
+    const sl = Math.hypot(sx, sz);
+    if (sl > .05) {
+      if (mv) { const nx = mv.x + sx * 1.1, nz = mv.z + sz * 1.1, nl = Math.hypot(nx, nz) || 1; mv = { x: nx / nl, z: nz / nl }; }
+      else if (sl > .25 && !b.fpos && b.state !== 'cover' && freeAt(b.x + sx / sl, b.z + sz / sl)) { mv = { x: sx / sl, z: sz / sl }; speed = 1.3; }
+    }
+  }
   moveUnit(b, mv, speed, dt);
+  b.proneK = smooth(b.proneK || 0, lone && !mv && b.state === 'advance' && b.peekPhase !== 'peek' ? 1 : 0, 2.5, dt); b.proneEye = .3;
   b.crouch = smooth(b.crouch, wantCrouch ? 1 : 0, 6, dt);
   if (face !== null) b.ang = turnTo(b.ang, face, D.turn * dt * (speed > 4 ? .8 : 1) * (b.weapon ? 1.25 : 1));
   b.aimPitch = smooth(b.aimPitch, pitchT, 6, dt);
@@ -3941,7 +4001,7 @@ function updatePlayer(dt) {
   else if ((pl.bipodK || 0) > 0) pl.bipodK = Math.max(0, pl.bipodK - dt / .45);   // fold the bipod before getting up
   else pl.proneK = Math.max(0, (pl.proneK || 0) - dt / .8);
   const prone = pl.proneK > 0, proneSet = pl.proneK >= 1 && pl.bipodK >= 1;
-  u.proneK = pl.proneK;
+  u.proneK = pl.proneK; u.proneEye = lerp(.28, .34, pl.crawlK || 0);
   const shift = !!(keys.ShiftLeft || keys.ShiftRight);
   pl.swapT = Math.max(0, pl.swapT - dt); pl.flipT = Math.max(0, pl.flipT - dt); pl.ringT = Math.max(0, pl.ringT - dt);
   pl.zoom = smooth(pl.zoom, pl.zoomT, 6, dt);
@@ -4043,8 +4103,9 @@ function updatePlayer(dt) {
   const bobY = Math.sin(pl.bob * 2) * .03 * bobK, bobX = Math.cos(pl.bob) * .02 * bobK;
   camera.position.set(u.x + lx + rtx * bobX, u.y + eyeY(u) + bobY - Math.abs(pl.lean) * .05 - (pl.eyeDip || 0) - (pl.landDip || 0), u.z + lz + rtz * bobX);
   pl.landDip = (pl.landDip || 0) * Math.exp(-dt * 5.5);
+  const pdip = pl.proneK > 0 && pl.proneK < 1 ? Math.sin(Math.PI * pl.proneK) * .16 : 0;
   const vb = (pl.vib || 0) + (pl.shake || 0) * .012; pl.shake = (pl.shake || 0) * Math.exp(-dt * 5);
-  camera.rotation.set(pl.pitch + sy - pl.rk * .06 + Math.sin(game.time * 97) * vb, pl.yaw + sx + Math.sin(game.time * 83 + 1) * vb * .7, -pl.lean * .14 - fx * .012 * (1 - pl.ads) - (pl.travRoll || 0));
+  camera.rotation.set(pl.pitch + sy - pl.rk * .06 - pdip + Math.sin(game.time * 97) * vb, pl.yaw + sx + Math.sin(game.time * 83 + 1) * vb * .7, -pl.lean * .14 - fx * .012 * (1 - pl.ads) - (pl.travRoll || 0));
   const adsF = optic === 'scope' ? 66 : optic === 'iron' ? 64 : 60;
   camera.fov = 75 + (adsF - 75) * pl.ads + (sprinting ? 5 : 0); camera.updateProjectionMatrix();
   const sn = Math.floor(pl.bob / Math.PI);
@@ -4067,46 +4128,98 @@ function playerSpot(dt) {
   }
 }
 const _vp = new V3(), _vp2 = new V3();
-// ---- ghillie hood strands in front of your eyes ----
-// Strands hang from the hood brim just above your view. Each is a little pendulum: turning swings them sideways,
-// stopping short throws them forward, and moving around now and then flops one down across your face until your
-// movement brushes it back up again.
-const HOOD = { g: null, s: [], pvx: 0, pvz: 0, pyaw: 0, pY: 0 };
-function buildHood() {
-  if (HOOD.g || !GHILLIE_MATS.length) return;
-  HOOD.g = new THREE.Group(); wScene.add(HOOD.g);
-  for (let i = 0; i < 16; i++) {
-    const x = -.17 + i / 15 * .34 + rand(-.012, .012), pv = new THREE.Group();
-    pv.position.set(x, .135 + Math.abs(x) * .25 + rand(0, .02), -.15 - rand(0, .05));
-    const mat = GHILLIE_MATS[i % GHILLIE_MATS.length].clone(); mat.color.multiplyScalar(.5);
-    const m = new THREE.Mesh(STRAND_GEO, mat); m.scale.set(rand(.35, .6), rand(.15, .22), 1); m.rotation.y = rand(-.4, .4);
-    pv.add(m); HOOD.g.add(pv);
-    HOOD.s.push({ pv, rest: -rand(1.2, 1.5), a: -1.35, av: 0, b: rand(-.15, .15), bv: 0, fall: 0, k: rand(.8, 1.2) });
+// ---- ghillie veil over your eyes ----
+// Jute strips hang from the hood brim in front of your face. Each is a short chain of points simulated in the world:
+// gravity pulls them down, they carry momentum, so walking, jumping, landing and turning make them bounce and swing,
+// and they cannot pass back through your face. Aiming parts them to the sides of the sight picture.
+const VEIL = { s: [], mesh: null, pos: null, ready: false, last: new V3() };
+const VEIL_P = 4, _vl = new V3(), _vw = new V3(), _camInv = new THREE.Matrix4();
+function buildVeil() {
+  if (VEIL.mesh || !GHILLIE_MATS.length) return;
+  const N = 22, P = VEIL_P;
+  for (let i = 0; i < N; i++) {
+    const x = -.175 + (i + Math.random() * .6) / N * .35;
+    VEIL.s.push({
+      anchor: new V3(x, .104 + Math.abs(x) * .22 + rand(0, .012), -.1 - rand(0, .02)),
+      seg: rand(.02, .034) * (Math.abs(x) > .11 ? 1.2 : 1), w: rand(.007, .012),
+      p: Array.from({ length: P }, () => new V3()), q: Array.from({ length: P }, () => new V3())
+    });
   }
+  const verts = N * P * 2, pos = new Float32Array(verts * 3), uv = new Float32Array(verts * 2), idx = [];
+  for (let i = 0; i < N; i++) for (let k = 0; k < P; k++) {
+    const v = (i * P + k) * 2; uv.set([0, 1 - k / (P - 1), 1, 1 - k / (P - 1)], v * 2);
+    if (k < P - 1) idx.push(v, v + 1, v + 2, v + 1, v + 3, v + 2);
+  }
+  const nor = new Float32Array(verts * 3); for (let i = 0; i < verts; i++) nor[i * 3 + 2] = 1;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx);
+  const mat = GHILLIE_MATS[1].clone(); mat.color.copy(GHILLIE_MATS[1].color).multiplyScalar(.75);
+  VEIL.mesh = new THREE.Mesh(g, mat); VEIL.mesh.frustumCulled = false; VEIL.pos = pos; VEIL.mat = mat;
+  wScene.add(VEIL.mesh);
 }
-function updateHood(dt) {
+function updateVeil(dt) {
   const on = !!(player && player.alive && player.ghillie && playing());
-  if (on) buildHood();
-  if (!HOOD.g) return;
-  HOOD.g.visible = on; if (!on || dt <= 0) return;
-  const u = player, fwx = -Math.sin(pl.yaw), fwz = -Math.cos(pl.yaw);
-  const ax = (u.vx - HOOD.pvx) / dt, az = (u.vz - HOOD.pvz) / dt, fAcc = ax * fwx + az * fwz;
-  const yawRate = angWrap(pl.yaw - HOOD.pyaw) / dt, vy = ((u.y + eyeY(u)) - HOOD.pY) / dt;
-  HOOD.pvx = u.vx; HOOD.pvz = u.vz; HOOD.pyaw = pl.yaw; HOOD.pY = u.y + eyeY(u);
-  const sp = Math.hypot(u.vx, u.vz), jolt = Math.abs(fAcc) * .02 + Math.abs(vy) * .06 + (pl.crawlK || 0) * .25 + sp * .05;
-  for (const st of HOOD.s) {
-    // a strand flops down over your eyes now and then while you move about; ADS pushes them aside
-    if (st.fall > 0) st.fall -= dt;
-    else if (pl.ads < .5 && Math.random() < jolt * dt * .12 * st.k && HOOD.s.filter(o => o.fall > 0).length < 2) { st.fall = rand(.8, 2.4); st.fa = -rand(.05, .3); }
-    const target = st.fall > 0 && pl.ads < .5 ? st.fa : st.rest;
-    st.av += ((target - st.a) * 30 * st.k - st.av * 4.5 - fAcc * .35 + vy * .8) * dt;
-    st.bv += (-st.b * 26 - st.bv * 3.5 - yawRate * 1.6 + Math.sin(pl.bob * 2 + st.k * 9) * sp * .6) * dt;
-    st.a = clamp(st.a + st.av * dt, -1.9, .35); st.b = clamp(st.b + st.bv * dt, -.9, .9);
-    st.pv.rotation.set(st.a, 0, st.b);
+  if (on) buildVeil();
+  if (!VEIL.mesh) return;
+  VEIL.mesh.visible = on; if (!on || dt <= 0) { VEIL.ready = false; return; }
+  VEIL.mat.color.copy(GHILLIE_MATS[1].color).multiplyScalar(.75);
+  camera.updateMatrixWorld(); _camInv.copy(camera.matrixWorld).invert();
+  const jump = !VEIL.ready || camera.position.distanceTo(VEIL.last) > 1.2; VEIL.last.copy(camera.position);
+  const SUB = 3, h = Math.min(dt, .05) / SUB, damp = .985, gy = -9.8 * h * h, parted = clamp((pl.ads - .3) / .5, 0, 1);
+  for (const st of VEIL.s) {
+    for (let s = 0; s < SUB; s++) {
+      const a = st.p[0].copy(st.anchor).applyMatrix4(camera.matrixWorld);
+      if (jump) for (let k = 0; k < VEIL_P; k++) { st.p[k].copy(st.anchor).add(_vl.set(0, -st.seg * k, 0)).applyMatrix4(camera.matrixWorld); st.q[k].copy(st.p[k]); }
+      st.q[0].copy(a);
+      // momentum and gravity (and a little wind)
+      for (let k = 1; k < VEIL_P; k++) {
+        const p = st.p[k], q = st.q[k];
+        _vw.subVectors(p, q).multiplyScalar(damp); q.copy(p);
+        p.add(_vw); p.y += gy; p.x += wind.x * .02 * h * h * 60; p.z += wind.z * .02 * h * h * 60;
+      }
+      // keep the strip its length
+      for (let it = 0; it < 3; it++) for (let k = 1; k < VEIL_P; k++) {
+        const A = st.p[k - 1], B = st.p[k]; _vw.subVectors(B, A); const d = _vw.length() || 1e-6, diff = (d - st.seg) / d;
+        if (k === 1) B.addScaledVector(_vw, -diff); else { A.addScaledVector(_vw, diff * .5); B.addScaledVector(_vw, -diff * .5); }
+      }
+      // your face is behind them: strips can't swing back through it, and aiming brushes them aside
+      for (let k = 1; k < VEIL_P; k++) {
+        _vl.copy(st.p[k]).applyMatrix4(_camInv);
+        let moved = false;
+        if (_vl.z > -.08) { _vl.z = -.08; moved = true; }
+        // the brim and the hood's shape hold the veil to the top of your view
+        const floorY = .012 + Math.abs(_vl.x) * .15; if (_vl.y < floorY) { _vl.y = floorY; moved = true; }
+        if (parted > 0 && Math.abs(_vl.x) < .13 && _vl.y < .088 * parted) { _vl.y = .088 * parted; moved = true; }
+        if (moved) st.p[k].copy(_vl).applyMatrix4(camera.matrixWorld);
+      }
+    }
   }
+  VEIL.ready = true;
+  // write the ribbons in camera space (the first-person scene's camera sits at the origin looking down -z)
+  const pos = VEIL.pos; let o = 0;
+  for (const st of VEIL.s) for (let k = 0; k < VEIL_P; k++) {
+    _vl.copy(st.p[k]).applyMatrix4(_camInv);
+    const nb = st.p[Math.min(VEIL_P - 1, k + 1)], pb = st.p[Math.max(0, k - 1)];
+    _vw.subVectors(nb, pb).transformDirection(_camInv);
+    const sx = -_vw.y, sy = _vw.x, sl = Math.hypot(sx, sy) || 1, w = st.w * (1 - k / VEIL_P * .5) / 2;
+    pos[o++] = _vl.x - sx / sl * w; pos[o++] = _vl.y - sy / sl * w; pos[o++] = _vl.z;
+    pos[o++] = _vl.x + sx / sl * w; pos[o++] = _vl.y + sy / sl * w; pos[o++] = _vl.z;
+  }
+  VEIL.mesh.geometry.attributes.position.needsUpdate = true;
+}
+// ghillie colours follow the field: dark greens in the woods, dry grass on the lumber yard, sand in the desert
+const GHILLIE_PAL = {
+  woods: [0x3b4a26, 0x2e3a1e, 0x4c4a2c, 0x27311b, 0x57593a], lumber: [0x6b6a45, 0x55502f, 0x7c6d48, 0x45502c, 0x8a7b55],
+  village: [0x5c5a48, 0x4a4a3a, 0x6a6450, 0x3c4232, 0x77705a], desert: [0xa08a62, 0x8c7550, 0xb59e74, 0x7a6a48, 0xc2ab80]
+};
+function ghillieTheme(key) {
+  const pal = GHILLIE_PAL[key] || GHILLIE_PAL.lumber;
+  GHILLIE_MATS.forEach((m, i) => m.color.setHex(pal[i % pal.length]));
+  if (GHILLIE_FRINGE) GHILLIE_FRINGE.color.setHex(pal[0]).multiplyScalar(1.05);
+  if (GHILLIE_SHELL) GHILLIE_SHELL.color.setHex(pal[3]).multiplyScalar(1.15);
+  if (TEAM) for (const T of TEAM) if (T.ghillieSleeve) T.ghillieSleeve.color.setHex(pal[2]).multiplyScalar(1.2);
 }
 function updateViewmodel(dt) {
-  updateHood(dt);
+  updateVeil(dt);
   if (!vm) return;
   const show = !!player && player.alive && playing();
   vm.root.visible = show;
@@ -4281,8 +4394,8 @@ const fmtTime = t => { t = Math.max(0, Math.ceil(t)); return `${Math.floor(t / 6
 
 /* ================= main loop ================= */
 let last = performance.now(), menuAng = 0, worldReady = false;
-function frame(now) {
-  requestAnimationFrame(frame);
+function frame(now, bg) {
+  if (!bg) requestAnimationFrame(frame);
   const dt = Math.min(.05, Math.max(0, (now - last) / 1000)); last = now;
   soundsThisFrame = 0;
   skyU.uTime.value += dt; grassU.uTime.value += dt;
@@ -4294,7 +4407,7 @@ function frame(now) {
     camera.fov = 58; camera.updateProjectionMatrix(); camera.lookAt(0, 1, 0);
     for (const u of units) if (u.rig) animateRig(u, dt);
     for (const v of vms) if (v) v.root.visible = false;
-    updateBBs(dt);
+    updateBBs(dt); voiceUpdate(dt);
     render(); return;
   }
   if (game.paused && !netGame) { render(); return; }
@@ -4341,6 +4454,7 @@ function frame(now) {
   render();
 }
 function render() {
+  if (document.hidden) return;
   updateShadowCam();
   if (playing()) renderScope();
   renderer.setRenderTarget(POST.on ? POST.rt : null);
@@ -4350,6 +4464,15 @@ function render() {
   if (POST.on) postProcess();
 }
 
+// Online, the host's browser runs every bot for everyone. Browsers stop animation frames in hidden tabs, so if the
+// host tabbed away (say while waiting to come back in) every bot froze on every screen. A worker timer, which hidden
+// tabs do not throttle, keeps the match running in the background.
+(() => {
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob(['setInterval(() => postMessage(0), 33)'], { type: 'text/javascript' })));
+    w.onmessage = () => { if (document.hidden && netGame) frame(performance.now(), true); };
+  } catch (e) {}
+})();
 /* ================= input ================= */
 let locked = false, lockFailed = false;
 function playing() { return game.state === 'live' || game.state === 'countdown' || game.state === 'roundEnd'; }
@@ -4401,7 +4524,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyC' && playing() && player && player.alive && gun.key === 'sniper' && slot === 0 && !pl.ladder && !e.repeat) pl.proneWant = !pl.proneWant;
   if (e.code === 'BracketRight' && playing()) adjustHop(1);
   if (e.code === 'BracketLeft' && playing()) adjustHop(-1);
-  if (e.code === 'KeyM') voiceMute();
+  if (e.code === 'KeyM' && playing()) voiceMute();
   if (e.code === 'Digit1') equip(0);
   if (e.code === 'Digit2') equip(1);
   if (e.code === 'KeyX') equip(slot ? 0 : 1);
@@ -4453,13 +4576,14 @@ function begin() {
 }
 $('#start').addEventListener('click', () => { if (menuTab === 'mm') findNet(); else { abandonMM(); net.lastOnline = false; begin(); } });
 $('#again').addEventListener('click', () => {
-  if (net.lastOnline) { $('#end').hidden = true; $('#menu').hidden = false; setTab('mm'); findNet(); }
+  if (net.party) { $('#end').hidden = true; $('#menu').hidden = false; setTab('mm'); partyLobby(net.party); }
+  else if (net.lastOnline) { $('#end').hidden = true; $('#menu').hidden = false; setTab('mm'); findNet(); }
   else if (mm && mm.red) { $('#end').hidden = true; $('#menu').hidden = false; findMatch(); }
   else begin();
 });
 $('#resume').addEventListener('click', () => { initAudio(); pause(false); requestLock(); });
 function toMenu() {
-  if (netGame) { nsend({ t: 'leaveRoom' }); netGame = false; voiceStop(); }
+  if (netGame) { nsend({ t: 'leaveRoom' }); netGame = false; net.party = null; partyBar(); voiceStop(); }
   abandonMM();
   game.state = 'menu'; game.paused = false; motorOn(false);
   $('#pause').hidden = true; $('#end').hidden = true; $('#hud').hidden = true; $('#menu').hidden = false;
@@ -4528,6 +4652,23 @@ function findMatch() {
   };
   tick(); mmTimer = setInterval(tick, 200);
 }
+function leaveParty(sent) {
+  if (!net.party) return;
+  if (!sent) nsend({ t: 'leaveRoom' });
+  net.party = null; if (!netGame) voiceStop(); partyBar();
+  $('#mmLeave').textContent = 'Leave lobby'; $('#mmHide').hidden = true;
+}
+function partyBar() {
+  const p = net.party, bar = $('#partyBar'); if (!bar) return;
+  bar.hidden = !p;
+  if (p) $('#partyLbl').textContent = `Party ${p.code} · ${p.players.length} ${p.players.length === 1 ? 'member' : 'members'}`;
+}
+$('#lobBlue').addEventListener('click', e => { const b = e.target.closest('[data-kick]'); if (b) nsend({ t: 'kick', id: +b.dataset.kick }); });
+$('#mmHide').addEventListener('click', () => { if (mm && mm.phase === 'room') { mm.phase = 'partyHidden'; $('#mmOverlay').hidden = true; } });
+$('#partyOpen').addEventListener('click', () => { if (net.party) partyLobby(net.party); });
+$('#partyLeave').addEventListener('click', () => { leaveParty(false); if (mm && (mm.phase === 'room' || mm.phase === 'partyHidden')) { mm = null; $('#mmOverlay').hidden = true; } });
+$('#partyMute').addEventListener('click', () => voiceMute());
+addEventListener('keydown', e => { if (e.code === 'KeyM' && !playing() && net.party && !/INPUT|TEXTAREA/.test(document.activeElement && document.activeElement.tagName)) voiceMute(); });
 function cancelMatch() { if (mm && mm.online) { leaveNetLobby(); return; } clearInterval(mmTimer); mm = null; $('#mmOverlay').hidden = true; }
 function buildLobby() {
   const P = mm.playlist, n = P.size, pool = CALLSIGNS.filter(c => c.toLowerCase() !== profile.name.toLowerCase()).sort(() => Math.random() - .5);
@@ -4623,6 +4764,30 @@ function abandonMM() {
 }
 $('#tab-custom').addEventListener('click', () => setTab('custom'));
 $('#tab-mm').addEventListener('click', () => setTab('mm'));
+// ---- first launch: pick or generate a callsign ----
+const NAME_A = ['Silent', 'Ghost', 'Iron', 'Rapid', 'Shadow', 'Steel', 'Lone', 'Desert', 'Night', 'Frost', 'Rogue', 'Wild', 'Grim', 'Swift', 'Dark', 'Echo', 'Stone', 'Storm', 'Copper', 'Ash'];
+const NAME_B = ['Viper', 'Hawk', 'Wolf', 'Fox', 'Raven', 'Cobra', 'Falcon', 'Badger', 'Mamba', 'Lynx', 'Jackal', 'Orca', 'Bison', 'Hornet', 'Talon', 'Saber', 'Mantis', 'Panther', 'Ranger', 'Otter'];
+function genName() {
+  const a = NAME_A[randi(0, NAME_A.length - 1)], b = NAME_B[randi(0, NAME_B.length - 1)];
+  const n = Math.random() < .5 ? ' ' + randi(2, 99) : '';
+  return (a + ' ' + b + n).slice(0, 16);
+}
+const nameOk = v => /^[A-Za-z0-9 _-]{2,16}$/.test(v) && /[A-Za-z0-9]/.test(v);
+function showNamePrompt() {
+  $('#nameInput').value = profile.name && profile.name !== 'Operator' ? profile.name : '';
+  $('#nameOverlay').hidden = false; setTimeout(() => $('#nameInput').focus(), 50);
+}
+function acceptName() {
+  const v = $('#nameInput').value.trim().replace(/\s+/g, ' ');
+  if (!nameOk(v)) { $('#nameMsg').textContent = 'Use 2 to 16 characters: letters, numbers, spaces, - and _'; $('#nameMsg').classList.add('bad'); $('#nameInput').focus(); return; }
+  profile.name = v; profile.named = true; saveProfile(); renderProfile();
+  $('#nameOverlay').hidden = true;
+}
+$('#nameGen').addEventListener('click', () => { $('#nameInput').value = genName(); $('#nameMsg').classList.remove('bad'); $('#nameMsg').textContent = 'Press Generate again for another, or edit it.'; });
+$('#nameGo').addEventListener('click', acceptName);
+$('#nameInput').addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') acceptName(); });
+$('#nameInput').addEventListener('input', () => $('#nameMsg').classList.remove('bad'));
+if (!profile.named) showNamePrompt();
 $('#callsign').addEventListener('change', () => { profile.name = ($('#callsign').value || '').trim().slice(0, 16) || 'Operator'; saveProfile(); renderProfile(); });
 $('#mmCancel').addEventListener('click', cancelMatch);
 $('#mmLeave').addEventListener('click', cancelMatch);
@@ -4647,9 +4812,9 @@ function netConnect(then) {
   netStatus('Connecting…');
   let ws;
   try { ws = new WebSocket(url); } catch (e) { netStatus('That address is not valid. It should start with ws:// or wss://'); return; }
-  net.ws = ws;
+  net.ws = ws; ws.binaryType = 'arraybuffer';
   ws.onopen = () => { net.connected = true; nsend({ t: 'hello', name: profile.name, rating: profile.rating, kit: settings.loadout }); netStatus('Connected'); $('#netConnect').textContent = 'Connected'; if (then) then(); };
-  ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } onNet(m); };
+  ws.onmessage = e => { if (typeof e.data !== 'string') { voiceFrame(e.data); return; } let m; try { m = JSON.parse(e.data); } catch (err) { return; } onNet(m); };
   ws.onclose = () => {
     const was = net.connected; net.connected = false; net.ws = null; $('#netConnect').textContent = 'Connect';
     netStatus(was ? 'Disconnected from the server.' : "Can't reach the server. Check the address and that the server is running. Online play doesn't work inside a claude.ai page; open the game from your server's address instead.");
@@ -4674,17 +4839,32 @@ function findNet() {
 function leaveNetLobby() {
   clearInterval(mmTimer); clearTimeout(net.lobbyTimer);
   if (mm && mm.online) nsend(mm.phase === 'search' ? { t: 'unqueue' } : { t: 'leaveRoom' });
+  if (mm && mm.phase === 'room') leaveParty(true);
   mm = null; $('#mmOverlay').hidden = true;
 }
-function lobbyRow(p, me, ai) { return `<li class="${me ? 'me' : ''}"><span>${esc(p.name)}${ai ? '<span class="ai">AI</span>' : ''}<small>${esc(p.role || '')}</small></span>${p.rating != null ? rankHTML(p.rating) : '<span></span>'}<b>${p.rating != null ? p.rating : ''}</b></li>`; }
+function lobbyRow(p, me, ai, pid, kick) { return `<li class="${me ? 'me' : ''}"${pid != null ? ` data-pid="${pid}"` : ''}>${kick ? `<button type="button" class="kick" data-kick="${pid}" aria-label="Remove ${esc(p.name)} from the party">Kick</button>` : ''}<span>${esc(p.name)}${ai ? '<span class="ai">AI</span>' : ''}<small>${esc(p.role || '')}</small></span>${p.rating != null ? rankHTML(p.rating) : '<span></span>'}<b>${p.rating != null ? p.rating : ''}</b></li>`; }
+// A party stays together between matches. Its creator starts matches and can remove people; the first people to
+// join go on the creator's team. Voice works the whole time, on the home screen too.
 function showRoom(m) {
+  const prev = net.party, wasIn = prev && prev.code === m.code;
+  if (wasIn && m.players.length > prev.players.length) sndJoin();
+  net.party = m; partyBar();
+  if (vc.state === 'off' && settings.voice === 'on') voiceBegin();
+  // back from a match: wait on the results screen; "Back to party" returns here
+  if (netGame || !$('#end').hidden || (mm && mm.online && mm.phase !== 'room' && mm.phase !== 'partyHidden')) { $('#again').textContent = 'Back to party'; return; }
+  if (mm && mm.phase === 'partyHidden') return;
+  partyLobby(m);
+}
+function partyLobby(m) {
   mm = { online: true, phase: 'room', playlist: { name: 'Private match', ranked: false } };
   $('#mmOverlay').hidden = false; $('#mmSearch').hidden = true; $('#mmLobby').hidden = false; $('#voteWrap').hidden = true;
-  $('#mmLobbyTitle').textContent = `Room ${m.code}`;
-  $('#mmPlaylist').textContent = `Share the code ${m.code} with your friends. AI fills empty slots.`;
-  $('#lobBlue').innerHTML = m.players.map(p => lobbyRow({ ...p, role: p.id === m.host ? 'Room host' : 'Ready' }, p.id === net.id)).join('');
-  $('#lobRed').innerHTML = '<li><span>Teams are balanced by rating when the match starts</span><span></span><b></b></li>';
-  const isHost = m.host === net.id;
+  $('#mmLobbyTitle').textContent = `Party ${m.code}`;
+  $('#mmPlaylist').textContent = `Share the code ${m.code} with your friends. The first ones in play on your side; AI fills empty slots.`;
+  const owner = m.host === net.id;
+  $('#lobBlue').innerHTML = m.players.map(p => lobbyRow({ ...p, role: p.id === m.host ? 'Party leader' : 'In party' }, p.id === net.id, false, p.id, owner && p.id !== net.id)).join('');
+  $('#lobRed').innerHTML = '<li><span>The party stays together after each match</span><span></span><b></b></li>';
+  $('#mmLeave').textContent = 'Leave party'; $('#mmHide').hidden = false;
+  const isHost = owner;
   $('#deploy').hidden = false; $('#deploy').disabled = !isHost; $('#deploy').textContent = 'Start match';
   $('#deployClock').textContent = isHost ? `${m.players.length} in the room. Start when everyone is in.` : 'Waiting for the room host to start.';
 }
@@ -4741,17 +4921,20 @@ function startNetGame(d) {
   game.paused = false; $('#sb').textContent = 0; $('#sr').textContent = 0;
   setupMatch();
   wind.bx = d.wind[0]; wind.bz = d.wind[1];
-  voiceBegin();
+  if (vc.state === 'off') voiceBegin();
   locked = !!document.pointerLockElement; lockFailed = false;
 }
 function netUnitFor(pid) { return units.find(u => u.pid === pid); }
 function onNet(m) {
   switch (m.t) {
-    case 'welcome': net.id = m.id; if (Array.isArray(m.ice)) vc.ice = vc.ice.slice(0, 2).concat(m.ice); netStatus(`Connected · ${m.online} player${m.online === 1 ? '' : 's'} online`); break;
+    case 'welcome': net.id = m.id; netStatus(`Connected · ${m.online} player${m.online === 1 ? '' : 's'} online`); break;
     case 'queue':
+      if (mm && mm.online && mm.phase === 'search' && mm.lastSearch && m.searching > mm.lastSearch) sndJoin();
+      if (mm && mm.online) mm.lastSearch = m.searching;
       if (mm && mm.online && mm.phase === 'search') $('#mmStatus').textContent = `${m.searching} searching for ${mm.playlist.name} · ${m.online} online` + (m.startsIn != null ? ` · match starts in ${m.startsIn}s unless more players join` : m.searching < 2 ? ' · waiting for at least one more player' : '');
       break;
     case 'room': showRoom(m); break;
+    case 'kicked': leaveParty(true); if (mm && mm.phase === 'room') { mm = null; $('#mmOverlay').hidden = true; } netStatus(`${esc(m.by || 'The party leader')} removed you from the party.`); setTab('mm'); break;
     case 'match': showNetLobby(m); break;
     case 'error': netStatus(m.msg); if (mm && mm.online && !netGame) { $('#mmStatus').textContent = m.msg; $('#deployClock').textContent = m.msg; } break;
     case 'hostLeft': if (netGame || (mm && mm.online)) netAbort('The host left, so the match ended.'); break;
@@ -4830,7 +5013,7 @@ function netHit(victim, shooter, dist) {
   if (netGame && net.host) relay({ t: 'hit', v: units.indexOf(victim), s: units.indexOf(shooter), d: r2(dist) });
 }
 function finishNet(won) {
-  voiceStop();
+  if (!net.party) voiceStop();
   if (!mm || !mm.live) return;
   mm.live = false;
   const enemies = mm.roster.filter(r => r.team !== myTeam), opp = enemies.reduce((s, r) => s + r.rating, 0) / Math.max(1, enemies.length);
@@ -4851,7 +5034,7 @@ function finishNet(won) {
   netGame = false; restoreSettings();
 }
 function netAbort(msg) {
-  voiceStop();
+  if (!net.party) voiceStop();
   if (mm) mm.live = false;
   const wasGame = netGame;
   netGame = false; clearInterval(mmTimer); clearTimeout(net.lobbyTimer);
@@ -4871,129 +5054,145 @@ $('#roomJoin').addEventListener('click', () => {
 $('#practice').addEventListener('click', () => findMatch());
 
 /* ================= voice chat ================= */
-// Open-mic voice for online matches. Audio travels peer to peer over WebRTC; the game server only passes the
-// connection setup messages. Teammates hear you all the time over the radio; enemies hear your voice only up close.
-const VOICE_RANGE = 15;
-const vc = { stream: null, peers: new Map(), muted: false, ready: false, queue: [], ice: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }], an: null, buf: null, lvl: 0, state: 'off' };
+// Open-mic voice for online matches, carried by the game server itself so it works on any network that can play:
+// the mic is downsampled to 16 kHz, mu-law packed (about 16 KB/s) and only sent while you are actually talking.
+// Teammates hear you all the time over a band-limited radio; enemies hear your voice directly when within 15 m.
+const VOICE_RANGE = 15, VRATE = 16000;
+const voiceOn = () => netGame || !!net.party;
+const vc = { stream: null, src: null, proc: null, sink: null, muted: false, state: 'off', lvl: 0, hold: 0, speakers: new Map() };
+const MU = (() => { // mu-law tables
+  const dec = new Float32Array(256);
+  for (let i = 0; i < 256; i++) { const u = ~i & 255, s = u & 128, e = (u >> 4) & 7, m = u & 15; let x = ((m << 3) + 132) << e; x -= 132; dec[i] = (s ? -x : x) / 32768; }
+  return { dec };
+})();
+function muEnc(f) {
+  let x = Math.max(-1, Math.min(1, f)) * 32767 | 0, s = 0;
+  if (x < 0) { s = 128; x = -x; }
+  x = Math.min(32635, x + 132);
+  let e = 7; for (let m = 0x4000; (x & m) === 0 && e > 0; m >>= 1) e--;
+  return ~(s | (e << 4) | ((x >> (e + 3)) & 15)) & 255;
+}
 function voiceUI() {
   const el = $('#mic'); if (!el) return;
   el.hidden = !netGame || settings.voice !== 'on';
   el.dataset.state = vc.state === 'live' ? (vc.muted ? 'muted' : vc.lvl > .02 ? 'talk' : 'on') : vc.state;
-  $('#micLbl').textContent = vc.state === 'live' ? (vc.muted ? 'Muted · M' : 'Open mic · M to mute') : vc.state === 'blocked' ? 'Mic blocked · listening only' : vc.state === 'starting' ? 'Starting mic…' : 'Voice off';
+  const lbl = vc.state === 'live' ? (vc.muted ? 'Muted · M' : 'Open mic · M to mute') : vc.state === 'blocked' ? 'Mic blocked · listening only' : vc.state === 'starting' ? 'Starting mic…' : 'Voice off';
+  $('#micLbl').textContent = lbl;
+  // the party bar on the home screen and the party lobby show the mic too
+  const pm = $('#partyMic'); if (pm) { pm.textContent = settings.voice !== 'on' ? 'Voice off in settings' : lbl; pm.dataset.state = el.dataset.state; }
+  const lm = $('#lobbyMic'); if (lm) { lm.hidden = !net.party; lm.textContent = pm ? pm.textContent : lbl; lm.dataset.state = el.dataset.state; }
 }
 function voiceBegin() {
   voiceStop();
-  if (settings.voice !== 'on') { vc.ready = true; return; }
-  vc.ready = false; vc.queue = []; vc.state = 'starting'; voiceUI();
-  const done = () => {
-    if (!netGame) { voiceStop(); return; }
-    vc.ready = true;
-    // the player with the lower id starts each connection, so two players never call each other at once
-    for (const r of mm.roster) if (r.kind === 'h' && r.pid !== net.id && net.id < r.pid) voicePeer(r.pid, true);
-    const q = vc.queue; vc.queue = [];
-    (async () => { for (const [from, d] of q) await voiceSignal(from, d); })();
-    voiceUI();
-  };
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || !window.RTCPeerConnection) { vc.state = 'blocked'; feed('Voice chat needs the game opened over https or localhost.'); done(); return; }
-  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } })
+  if (settings.voice !== 'on') return;
+  vc.state = 'starting'; voiceUI();
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { vc.state = 'blocked'; feed('Voice chat needs the game opened over https (your Render address) or localhost.'); voiceUI(); return; }
+  navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 } })
     .then(stream => {
-      if (!netGame) { stream.getTracks().forEach(t => t.stop()); return; }
+      if (!voiceOn()) { stream.getTracks().forEach(t => t.stop()); return; }
+      initAudio(); if (!AC) { vc.state = 'blocked'; voiceUI(); return; }
+      if (AC.state === 'suspended') AC.resume();
       vc.stream = stream; vc.state = 'live';
-      stream.getAudioTracks().forEach(t => { t.enabled = !vc.muted; });
-      initAudio();
-      if (AC) { const src = AC.createMediaStreamSource(stream); vc.an = AC.createAnalyser(); vc.an.fftSize = 512; vc.buf = new Float32Array(512); src.connect(vc.an); vc.src = src; }
-      done();
+      vc.src = AC.createMediaStreamSource(stream);
+      vc.proc = AC.createScriptProcessor(2048, 1, 1);
+      vc.sink = AC.createGain(); vc.sink.gain.value = 0;
+      vc.src.connect(vc.proc); vc.proc.connect(vc.sink); vc.sink.connect(AC.destination);
+      const ratio = AC.sampleRate / VRATE;
+      vc.proc.onaudioprocess = e => {
+        const inp = e.inputBuffer.getChannelData(0); let ss = 0;
+        for (let i = 0; i < inp.length; i++) ss += inp[i] * inp[i];
+        const r = Math.sqrt(ss / inp.length), dur = inp.length / AC.sampleRate;
+        vc.lvl = vc.muted ? 0 : r;
+        // voice activity: open on speech, stay open briefly so word endings are not clipped
+        if (r > .012) vc.hold = .45; else vc.hold -= dur;
+        if (vc.muted || vc.hold <= 0 || !voiceOn() || !net.ws || net.ws.readyState !== 1 || (netGame && !(player && player.alive !== undefined))) return;
+        const n = Math.floor(inp.length / ratio), out = new Uint8Array(n);
+        for (let i = 0; i < n; i++) {
+          const p = i * ratio, j = p | 0, f = p - j;
+          const a = inp[j], b = inp[Math.min(inp.length - 1, j + 1)], c = inp[Math.max(0, j - 1)];
+          out[i] = muEnc(((a * (1 - f) + b * f) * .7 + c * .15 + b * .15) * 1.2);
+        }
+        try { net.ws.send(out.buffer); } catch (err) {}
+      };
+      voiceUI();
     })
-    .catch(() => { vc.state = 'blocked'; feed('Microphone blocked. You can still hear others. Allow the mic in your browser to talk.'); done(); });
+    .catch(() => { vc.state = 'blocked'; feed('Microphone blocked. You can still hear others. Allow the mic in your browser to talk.'); voiceUI(); });
 }
-function voicePeer(pid, initiator) {
-  if (vc.peers.has(pid)) return vc.peers.get(pid);
-  const pc = new RTCPeerConnection({ iceServers: vc.ice });
-  const p = { pid, pc, iceQ: [], lvl: 0 };
-  vc.peers.set(pid, p);
-  if (vc.stream) for (const t of vc.stream.getAudioTracks()) pc.addTrack(t, vc.stream);
-  else pc.addTransceiver('audio', { direction: 'recvonly' });
-  pc.onicecandidate = e => { if (e.candidate) relay({ t: 'rtc', k: 'ice', c: e.candidate.toJSON() }, pid); };
-  pc.ontrack = e => voiceAttach(p, e.streams[0] || new MediaStream([e.track]));
-  pc.onconnectionstatechange = () => {
-    if (pc.connectionState === 'failed') { const u = netUnitFor(pid); feed(`Voice couldn't connect to ${esc(u ? u.name : 'a player')}. Their network may block it.`); }
-  };
-  if (initiator) pc.createOffer().then(o => pc.setLocalDescription(o)).then(() => relay({ t: 'rtc', k: 'offer', sdp: pc.localDescription.toJSON() }, pid)).catch(() => {});
-  return p;
-}
-async function voiceFlush(p) { const q = p.iceQ; p.iceQ = []; for (const c of q) { try { await p.pc.addIceCandidate(c); } catch (e) {} } }
-async function voiceSignal(from, d) {
-  if (settings.voice !== 'on' || !netGame) return;
-  if (!vc.ready) { vc.queue.push([from, d]); return; }
-  let p = vc.peers.get(from);
-  try {
-    if (d.k === 'offer') {
-      p = p || voicePeer(from, false);
-      await p.pc.setRemoteDescription(d.sdp);
-      await p.pc.setLocalDescription(await p.pc.createAnswer());
-      relay({ t: 'rtc', k: 'answer', sdp: p.pc.localDescription.toJSON() }, from);
-      await voiceFlush(p);
-    } else if (d.k === 'answer' && p) { await p.pc.setRemoteDescription(d.sdp); await voiceFlush(p); }
-    else if (d.k === 'ice') {
-      if (!p) { p = voicePeer(from, false); }
-      if (p.pc.remoteDescription) await p.pc.addIceCandidate(d.c); else p.iceQ.push(d.c);
-    }
-  } catch (e) {}
-}
-// two listening paths per player: a band-limited "radio" for teammates and a plain, directional voice for anyone close
-function voiceAttach(p, stream) {
-  // Chrome only feeds remote WebRTC audio into Web Audio if the stream is also playing in a (muted) media element
-  p.el = new Audio(); p.el.muted = true; p.el.srcObject = stream; p.el.play().catch(() => {});
-  initAudio(); if (!AC) { p.el.muted = false; return; }
-  const src = AC.createMediaStreamSource(stream);
+// one playback chain per speaker: radio (filtered) for teammates and plain, panned voice for anyone close
+function voiceSpeaker(pid) {
+  let sp = vc.speakers.get(pid); if (sp) return sp;
+  sp = { pid, next: 0, lvl: 0, lastT: 0 };
+  sp.in = AC.createGain();
   const hp = AC.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 320;
   const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
-  p.radioG = AC.createGain(); p.radioG.gain.value = 0; p.nearG = AC.createGain(); p.nearG.gain.value = 0;
-  p.pan = AC.createStereoPanner ? AC.createStereoPanner() : null;
-  p.an = AC.createAnalyser(); p.an.fftSize = 512; p.buf = new Float32Array(512);
-  src.connect(p.an);
-  src.connect(hp); hp.connect(lp); lp.connect(p.radioG); p.radioG.connect(master);
-  src.connect(p.nearG); if (p.pan) { p.nearG.connect(p.pan); p.pan.connect(master); } else p.nearG.connect(master);
-  p.src = src;
+  sp.radioG = AC.createGain(); sp.radioG.gain.value = 0; sp.nearG = AC.createGain(); sp.nearG.gain.value = 0;
+  sp.pan = AC.createStereoPanner ? AC.createStereoPanner() : null;
+  sp.in.connect(hp); hp.connect(lp); lp.connect(sp.radioG); sp.radioG.connect(master);
+  sp.in.connect(sp.nearG); if (sp.pan) { sp.nearG.connect(sp.pan); sp.pan.connect(master); } else sp.nearG.connect(master);
+  vc.speakers.set(pid, sp); return sp;
 }
-const rms = (an, buf) => { an.getFloatTimeDomainData(buf); let s = 0; for (let i = 0; i < buf.length; i++) s += buf[i] * buf[i]; return Math.sqrt(s / buf.length); };
+function voiceFrame(buf) {
+  if (settings.voice !== 'on' || !voiceOn() || !AC || buf.byteLength < 4) return;
+  const v = new Uint8Array(buf), pid = (v[0] << 8) | v[1], n = v.length - 2;
+  if (pid === net.id) return;
+  const sp = voiceSpeaker(pid), ab = AC.createBuffer(1, n, VRATE), d = ab.getChannelData(0);
+  let ss = 0; for (let i = 0; i < n; i++) { const x = MU.dec[v[i + 2]]; d[i] = x; ss += x * x; }
+  sp.lvl = Math.max(sp.lvl, Math.sqrt(ss / n)); sp.lastT = performance.now();
+  const now = AC.currentTime;
+  // a small jitter buffer smooths out packets arriving unevenly over the internet
+  if (sp.next < now + .03 || sp.next > now + .6) sp.next = now + .1;
+  const s = AC.createBufferSource(); s.buffer = ab; s.connect(sp.in); s.start(sp.next); sp.next += n / VRATE;
+}
+function voiceSignal() {}   // no peer-to-peer setup needed any more
 function voiceUpdate(dt) {
-  if (!netGame) return;
-  if (vc.an && !vc.muted) vc.lvl = smooth(vc.lvl, rms(vc.an, vc.buf), 12, dt); else vc.lvl = 0;
+  if (!voiceOn()) return;
   const t = AC ? AC.currentTime : 0;
-  for (const p of vc.peers.values()) {
-    const u = netUnitFor(p.pid);
-    if (!u || !p.radioG) continue;
+  for (const sp of vc.speakers.values()) {
+    const u = netGame ? netUnitFor(sp.pid) : null;
+    sp.lvl = performance.now() - sp.lastT > 250 ? 0 : sp.lvl * Math.exp(-dt * 6);
+    // in the party lobby and on the home screen everyone in the party hears everyone over the radio
+    if (!netGame) {
+      sp.radioG.gain.setTargetAtTime(1.6, t, .05); sp.nearG.gain.setTargetAtTime(0, t, .05);
+      const row = document.querySelector(`#lobBlue li[data-pid="${sp.pid}"]`); if (row) row.classList.toggle('talk', sp.lvl > .015);
+      continue;
+    }
+    if (!u) continue;
     const mate = u.team === myTeam, d = Math.hypot(u.x - camera.position.x, u.z - camera.position.z);
     const near = mate ? 0 : clamp(1 - d / VOICE_RANGE, 0, 1);
-    p.radioG.gain.setTargetAtTime(mate ? 1.6 : 0, t, .05);
-    p.nearG.gain.setTargetAtTime(near * 1.6, t, .05);
-    if (p.pan) p.pan.pan.setTargetAtTime(spatial(u.x, u.z).pan, t, .05);
-    p.lvl = smooth(p.lvl, rms(p.an, p.buf), 12, dt);
-    if (u.pip) u.pip.classList.toggle('talk', p.lvl > .015 && (mate || near > 0));
+    sp.radioG.gain.setTargetAtTime(mate ? 1.8 : 0, t, .05);
+    sp.nearG.gain.setTargetAtTime(near * 1.8, t, .05);
+    if (sp.pan) sp.pan.pan.setTargetAtTime(spatial(u.x, u.z).pan, t, .05);
+    if (u.pip) u.pip.classList.toggle('talk', sp.lvl > .015 && (mate || near > 0));
   }
-  if (player && player.pip) player.pip.classList.toggle('talk', vc.lvl > .02);
+  if (player && player.pip && netGame) player.pip.classList.toggle('talk', vc.lvl > .02 && vc.hold > 0);
+  const me = document.querySelector(`#lobBlue li[data-pid="${net.id}"]`); if (me) me.classList.toggle('talk', vc.lvl > .02 && vc.hold > 0 && !vc.muted);
   voiceUI();
 }
 function voiceMute() {
-  if (!netGame) return;
+  if (!voiceOn()) return;
   vc.muted = !vc.muted;
-  if (vc.stream) vc.stream.getAudioTracks().forEach(t => { t.enabled = !vc.muted; });
   sndClick(vc.muted ? 900 : 1500, .25); voiceUI();
 }
 function voiceDrop(pid) {
-  const p = vc.peers.get(pid); if (!p) return;
-  try { p.pc.close(); } catch (e) {}
-  if (p.el) { p.el.srcObject = null; } if (p.src) try { p.src.disconnect(); } catch (e) {}
-  vc.peers.delete(pid);
+  const sp = vc.speakers.get(pid); if (!sp) return;
+  try { sp.in.disconnect(); sp.radioG.disconnect(); sp.nearG.disconnect(); if (sp.pan) sp.pan.disconnect(); } catch (e) {}
+  vc.speakers.delete(pid);
 }
 function voiceStop() {
-  for (const pid of [...vc.peers.keys()]) voiceDrop(pid);
-  if (vc.stream) vc.stream.getTracks().forEach(t => t.stop());
+  for (const pid of [...vc.speakers.keys()]) voiceDrop(pid);
+  if (vc.proc) { vc.proc.onaudioprocess = null; try { vc.proc.disconnect(); } catch (e) {} }
   if (vc.src) try { vc.src.disconnect(); } catch (e) {}
-  vc.stream = null; vc.an = null; vc.src = null; vc.lvl = 0; vc.state = 'off'; vc.queue = [];
+  if (vc.sink) try { vc.sink.disconnect(); } catch (e) {}
+  if (vc.stream) vc.stream.getTracks().forEach(t => t.stop());
+  vc.stream = vc.src = vc.proc = vc.sink = null; vc.lvl = 0; vc.hold = 0; vc.state = 'off';
   for (const u of units) if (u.pip) u.pip.classList.remove('talk');
   voiceUI();
+}
+// a two-note chime when someone joins your room or queue
+function sndJoin() {
+  initAudio(); if (!AC) return;
+  const t = AC.currentTime, o = outNode(.35, 0, 0);
+  osc(o, t, 'sine', 880, 880, .005, .14, .4); osc(o, t + .12, 'sine', 1320, 1320, .005, .22, .4);
 }
 
 /* ================= boot ================= */
