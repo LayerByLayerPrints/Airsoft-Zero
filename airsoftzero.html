@@ -320,7 +320,7 @@ button{font:inherit;color:inherit}
       <div class="keys">
         <span><kbd>WASD</kbd>move</span><span><kbd>Mouse</kbd>aim</span><span><kbd>LMB</kbd>fire</span><span><kbd>RMB</kbd>aim down sights</span>
         <span><kbd>Wheel</kbd>turn the scope power ring</span><span><kbd>T</kbd>flip magnifier or roll to offset dot</span><span><kbd>Shift</kbd>sprint, or hold breath when aiming</span><span><kbd>C</kbd>crouch</span><span><kbd>Q</kbd><kbd>F</kbd>lean</span>
-        <span><kbd>Space</kbd>jump · vault low cover while moving · jump onto things from a standstill</span><span><kbd>R</kbd>reload</span><span><kbd>1</kbd><kbd>2</kbd><kbd>X</kbd>primary or sidearm</span><span><kbd>B</kbd>fire mode</span><span><kbd>C</kbd>crouch · prone with the bolt rifle</span><span><kbd>[</kbd><kbd>]</kbd>hop-up</span><span><kbd>M</kbd>mute mic (online)</span><span><kbd>E</kbd>hold to aim</span><span><kbd>Esc</kbd>pause</span>
+        <span><kbd>Space</kbd>jump · vault low cover while moving · jump onto things from a standstill</span><span><kbd>R</kbd>reload</span><span><kbd>1</kbd><kbd>2</kbd><kbd>X</kbd>primary or sidearm</span><span><kbd>B</kbd>fire mode</span><span><kbd>C</kbd>crouch · prone with the bolt rifle (C or Space to get up)</span><span><kbd>[</kbd><kbd>]</kbd>hop-up</span><span><kbd>M</kbd>mute mic (online)</span><span><kbd>E</kbd>hold to aim</span><span><kbd>Esc</kbd>pause</span>
       </div>
       <button type="button" class="go" id="start" disabled>Loading</button>
     </div>
@@ -3810,7 +3810,46 @@ function playerSpot(dt) {
   }
 }
 const _vp = new V3(), _vp2 = new V3();
+// ---- ghillie hood strands in front of your eyes ----
+// Strands hang from the hood brim just above your view. Each is a little pendulum: turning swings them sideways,
+// stopping short throws them forward, and moving around now and then flops one down across your face until your
+// movement brushes it back up again.
+const HOOD = { g: null, s: [], pvx: 0, pvz: 0, pyaw: 0, pY: 0 };
+function buildHood() {
+  if (HOOD.g || !GHILLIE_MATS.length) return;
+  HOOD.g = new THREE.Group(); wScene.add(HOOD.g);
+  for (let i = 0; i < 16; i++) {
+    const x = -.17 + i / 15 * .34 + rand(-.012, .012), pv = new THREE.Group();
+    pv.position.set(x, .135 + Math.abs(x) * .25 + rand(0, .02), -.15 - rand(0, .05));
+    const mat = GHILLIE_MATS[i % GHILLIE_MATS.length].clone(); mat.color.multiplyScalar(.5);
+    const m = new THREE.Mesh(STRAND_GEO, mat); m.scale.set(rand(.35, .6), rand(.15, .22), 1); m.rotation.y = rand(-.4, .4);
+    pv.add(m); HOOD.g.add(pv);
+    HOOD.s.push({ pv, rest: -rand(1.2, 1.5), a: -1.35, av: 0, b: rand(-.15, .15), bv: 0, fall: 0, k: rand(.8, 1.2) });
+  }
+}
+function updateHood(dt) {
+  const on = !!(player && player.alive && player.ghillie && playing());
+  if (on) buildHood();
+  if (!HOOD.g) return;
+  HOOD.g.visible = on; if (!on || dt <= 0) return;
+  const u = player, fwx = -Math.sin(pl.yaw), fwz = -Math.cos(pl.yaw);
+  const ax = (u.vx - HOOD.pvx) / dt, az = (u.vz - HOOD.pvz) / dt, fAcc = ax * fwx + az * fwz;
+  const yawRate = angWrap(pl.yaw - HOOD.pyaw) / dt, vy = ((u.y + eyeY(u)) - HOOD.pY) / dt;
+  HOOD.pvx = u.vx; HOOD.pvz = u.vz; HOOD.pyaw = pl.yaw; HOOD.pY = u.y + eyeY(u);
+  const sp = Math.hypot(u.vx, u.vz), jolt = Math.abs(fAcc) * .02 + Math.abs(vy) * .06 + (pl.crawlK || 0) * .25 + sp * .05;
+  for (const st of HOOD.s) {
+    // a strand flops down over your eyes now and then while you move about; ADS pushes them aside
+    if (st.fall > 0) st.fall -= dt;
+    else if (pl.ads < .5 && Math.random() < jolt * dt * .12 * st.k && HOOD.s.filter(o => o.fall > 0).length < 2) { st.fall = rand(.8, 2.4); st.fa = -rand(.05, .3); }
+    const target = st.fall > 0 && pl.ads < .5 ? st.fa : st.rest;
+    st.av += ((target - st.a) * 30 * st.k - st.av * 4.5 - fAcc * .35 + vy * .8) * dt;
+    st.bv += (-st.b * 26 - st.bv * 3.5 - yawRate * 1.6 + Math.sin(pl.bob * 2 + st.k * 9) * sp * .6) * dt;
+    st.a = clamp(st.a + st.av * dt, -1.9, .35); st.b = clamp(st.b + st.bv * dt, -.9, .9);
+    st.pv.rotation.set(st.a, 0, st.b);
+  }
+}
 function updateViewmodel(dt) {
+  updateHood(dt);
   if (!vm) return;
   const show = !!player && player.alive && playing();
   vm.root.visible = show;
@@ -4098,6 +4137,7 @@ addEventListener('keydown', e => {
   if (e.code === 'KeyL' && RANGE.on && playing()) rangeNextGun();
   if (e.code === 'KeyB' && gun.auto) { pl.auto = !pl.auto; sndClick(2200, .3); updateAmmo(); }
   if (e.code === 'KeyT') swapOptic();
+  if (e.code === 'Space' && pl.proneWant && !e.repeat) pl.proneWant = false;
   if (e.code === 'KeyC' && playing() && player && player.alive && gun.key === 'sniper' && slot === 0 && !pl.ladder && !e.repeat) pl.proneWant = !pl.proneWant;
   if (e.code === 'BracketRight' && playing()) adjustHop(1);
   if (e.code === 'BracketLeft' && playing()) adjustHop(-1);
