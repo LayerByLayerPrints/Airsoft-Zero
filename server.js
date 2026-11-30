@@ -16,7 +16,9 @@ const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT) || 8080;
 const GAME_FILE = path.resolve(__dirname, process.env.GAME_FILE || 'airsoftzero.html');
-const MAPS = ['lumber', 'woods', 'village', 'desert'];
+const MAPS = ['lumber', 'woods', 'village', 'desert', 'warehouse', 'killhouse'];
+// game modes a room host can pick: players per side
+const ROOM_MODES = { '1v1': 1, '4v4': 4, '5v5': 5, '8v8': 8 };
 // min: players needed before a match starts forming; max: players per match; team: slots per side (AI fills the rest);
 // form: seconds to wait for more players once the minimum is reached
 const PLAYLISTS = {
@@ -103,7 +105,7 @@ function handle(c, m) {
     case 'unqueue': unqueue(c); break;
     case 'create': {
       unqueue(c); leaveRoom(c);
-      const room = newRoom([c], 'private'); room.host = c; room.owner = c;
+      const room = newRoom([c], 'private'); room.host = c; room.owner = c; room.mode = '4v4';
       roomUpdate(room);
       break;
     }
@@ -117,9 +119,19 @@ function handle(c, m) {
       roomUpdate(room);
       break;
     }
+    case 'roomMode': {
+      const room = c.room;
+      if (!room || room.kind !== 'private' || room.owner !== c || room.state !== 'lobby' || !ROOM_MODES[m.mode]) return;
+      room.mode = m.mode; roomUpdate(room);
+      break;
+    }
     case 'startRoom': {
       const room = c.room;
-      if (room && room.kind === 'private' && room.state === 'lobby' && room.owner === c) startMatch(room, { name: 'Private match', team: Math.max(4, Math.ceil(room.players.length / 2)), ranked: false });
+      if (!room || room.kind !== 'private' || room.state !== 'lobby' || room.owner !== c) return;
+      const size = ROOM_MODES[room.mode] || 4;
+      if (room.mode === '1v1' && room.players.length !== 2) return send(c, { t: 'error', msg: 'A 1v1 needs exactly 2 players in the room.' });
+      if (room.players.length > size * 2) return send(c, { t: 'error', msg: `Too many players for ${room.mode}. Pick a bigger mode.` });
+      startMatch(room, { name: `Private ${room.mode}`, team: size, ranked: false });
       break;
     }
     case 'leaveRoom': leaveRoom(c); break;
@@ -164,7 +176,7 @@ function newRoom(players, kind) {
   return room;
 }
 function roomUpdate(room) {
-  const msg = { t: 'room', code: room.code, host: (room.owner || room.host).id, players: room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating })) };
+  const msg = { t: 'room', code: room.code, mode: room.mode || '4v4', host: (room.owner || room.host).id, players: room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating })) };
   for (const p of room.players) send(p, msg);
 }
 // split players into two teams with close total rating, pick the best-connected player as host, pick a field

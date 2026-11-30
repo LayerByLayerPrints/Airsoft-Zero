@@ -26,7 +26,7 @@ Voice is carried by the game server itself, so it works on any network that can 
 
 Voice needs the game opened over **https** (like your Render address) or **localhost**. Browsers block the microphone on plain `http://192.168…` addresses, so friends on your Wi-Fi can hear others but can't talk unless they use the https link.
 
-**Parties:** **Create private room** starts a party, and friends join with its 4-letter code. The party stays together between matches. Its leader starts matches and can kick people, and the first people to join play on the leader's side, with AI filling the empty slots. **Back to menu** keeps you in the party; **Leave party** takes you out.
+**Parties:** **Create private room** starts a party, and friends join with its 4-letter code. The party stays together between matches. Its leader picks the game mode (1v1, 4v4, 5v5 or 8v8), starts matches and can kick people, and the first people to join play on the leader's side, with AI filling the empty slots. **Back to menu** keeps you in the party; **Leave party** takes you out.
 
 ## Play on your own computer or home network
 
