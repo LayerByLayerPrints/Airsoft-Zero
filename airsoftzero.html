@@ -300,6 +300,7 @@ button{font:inherit;color:inherit}
         <button type="button" id="f-killhouse" data-v="killhouse" aria-pressed="false">Kill House (6 floors)</button>
         <button type="button" id="f-office" data-v="office" aria-pressed="false">Office Tower (6 floors)</button>
         <button type="button" id="f-garage" data-v="garage" aria-pressed="false">Parking Garage (6 floors)</button>
+        <button type="button" id="f-openfield" data-v="openfield" aria-pressed="false">Open Field (huge)</button>
         <button type="button" id="f-quarry" data-v="quarry" aria-pressed="false">Stone Quarry</button>
         <button type="button" id="f-junkyard" data-v="junkyard" aria-pressed="false">Scrapyard</button>
         <button type="button" id="f-swamp" data-v="swamp" aria-pressed="false">Swamp Camp</button>
@@ -429,6 +430,7 @@ button{font:inherit;color:inherit}
         <div><h3 class="tc-b">Blue · your team</h3><ol id="lobBlue"></ol></div>
         <div><h3 class="tc-r">Red</h3><ol id="lobRed"></ol></div>
       </div>
+      <div id="roomMapWrap" hidden><h3 class="mmh">Map</h3><select id="roomMap" aria-label="Map for the next match"></select></div>
       <div id="roomModeWrap" hidden><h3 class="mmh">Game mode</h3><div class="seg" id="roomModes"><button type="button" data-mode="1v1">1v1</button><button type="button" data-mode="4v4">4v4</button><button type="button" data-mode="5v5">5v5</button><button type="button" data-mode="8v8">8v8</button></div><p class="muted" id="roomModeLbl"></p></div>
       <div id="voteWrap"><h3 class="mmh">Vote for the field</h3><div class="votes" id="votes"></div></div>
       <div class="lobbyfoot"><button type="button" class="go" id="deploy">Deploy</button><span class="muted" id="deployClock" aria-live="polite"></span><button type="button" class="ghost" id="mmHide" hidden>Back to menu</button><span id="lobbyMic" class="partymic" hidden></span><button type="button" class="ghost" id="mmLeave">Leave lobby</button></div>
@@ -1186,6 +1188,20 @@ const MAPS = {
     for (const [x, z] of [[-4, -12], [-12, 17], [-26, 15], [-30, -14], [-13, -1], [-4, 8]]) P(x, z, .5, .5, 9, 'tree');
     P(-5, -2, 1, 3, LOW_H, 'sandbag'); P(-24, 6, 3, 1, LOW_H, 'sandbag'); P(-15, -16, 3.5, .9, LOW_H, 'log');
   } },
+  openfield: { name: 'Open Field', look: 'woods', field: 'huge', open: true, layout() {
+    // a huge grass field: lone trees and clumps of them, a few fallen logs and boulders, nothing else
+    const R = mulberry(4242);
+    addBox(0, 0, .9, .9, 12, 'tree'); mark(0, 0, 'the lone oak', false);
+    const used = [];
+    const free = (x, z, r) => Math.abs(x) > 3 && x > -HX + 8 && used.every(([a, b]) => Math.hypot(a - x, b - z) > r);
+    for (let i = 0; i < 90; i++) {
+      const x = -HX + 8 + R() * (HX - 10), z = (R() * 2 - 1) * (HZ - 4);
+      if (!free(x, z, 5)) continue; used.push([x, z]);
+      if (R() < .35) { const n = 2 + Math.floor(R() * 4); for (let k = 0; k < n; k++) { const a = R() * TAU, d = 1 + R() * 2.4; P(x + Math.cos(a) * d, z + Math.sin(a) * d, .5, .5, 8 + R() * 4, 'tree'); } if (i % 6 === 0) mark(x, z, 'the % trees'); }
+      else P(x, z, .5 + R() * .3, .5 + R() * .3, 8 + R() * 5, 'tree');
+    }
+    for (let i = 0; i < 14; i++) { const x = -HX + 10 + R() * (HX - 12), z = (R() * 2 - 1) * (HZ - 5); if (!free(x, z, 3)) continue; used.push([x, z]); if (R() < .6) P(x, z, R() < .5 ? 3.6 : 1, R() < .5 ? 1 : 3.6, LOW_H, 'log'); else P(x, z, 1.6 + R(), 1.2 + R(), 1.3 + R() * .5, 'rock'); }
+  } },
   garage: { name: 'Parking Garage', indoor: true, floors: 6, fh: 3.0, field: 'garage', tubes: true, look: 'killhouse', layout: () => { tower({ fh: 3.0, floors: 6 }); floorsGarage(3.0, 6); } }
 };
 // Larger fields keep the hand-built centre and fill the rest with generated, mirrored features in the map's style
@@ -1935,7 +1951,7 @@ function loadMap(id, field) {
   TOWER.exitZ = null; boxes.length = 0; landmarks.length = 0; flags.length = 0; ladders.length = 0; lamps.length = 0; doors.length = 0; stairs.length = 0;
   MAPS[id].layout();
   const look = MAPS[id].look || id;
-  spawnCover(look); fillField(look); if (!MAPS[id].indoor) { addOutposts(look); addRoofLadders(); }
+  spawnCover(look); if (!MAPS[id].open) fillField(look); if (!MAPS[id].indoor && !MAPS[id].open) { addOutposts(look); addRoofLadders(); }
   buildBoxGrid(); for (const d of doors) doorBounds(d); buildNav();
   if (W) { scene.remove(W); W.traverse(o => { if (o.geometry) o.geometry.dispose(); }); }
   W = new THREE.Group(); scene.add(W);
@@ -3339,7 +3355,7 @@ function spawnBB(owner, spec, x, y, z, dx, dy, dz, tracer) {
   for (const b of bbs) if (!b.on) {
     const v = spec.v0 * rand(.985, 1.015);
     Object.assign(b, { on: true, x, y, z, vx: dx * v, vy: dy * v, vz: dz * v, k: spec.k * rand(.98, 1.02), hop: GRAV * spec.hopR * rand(.96, 1.04) / spec.v0, spin: 1, side: gauss() * .035,
-      life: 3.5, team: owner.team, owner, nm: 0, bounced: false, tracer, ox: x, oz: z, born: game.time });
+      life: 3.5, team: owner.team, owner, nm: 0, bounced: false, hitDone: false, tracer, ox: x, oz: z, born: game.time });
     return b;
   }
   return null;
@@ -6875,11 +6891,16 @@ function partyLobby(m) {
   const mode = m.mode || '4v4';
   $('#roomModeWrap').hidden = false;
   document.querySelectorAll('#roomModes button').forEach(b => { b.setAttribute('aria-pressed', String(b.dataset.mode === mode)); b.disabled = !owner; });
+  // the leader picks the map too (Random leaves it to the server)
+  const rm = $('#roomMap');
+  if (!rm.options.length) rm.innerHTML = '<option value="random">Random</option>' + Object.keys(MAPS).filter(k => !MAPS[k].hidden).map(k => `<option value="${k}">${esc(MAPS[k].name)}</option>`).join('');
+  $('#roomMapWrap').hidden = false; rm.value = m.map || 'random'; rm.disabled = !owner;
   $('#roomModeLbl').textContent = owner ? (mode === '1v1' ? 'One on one: needs exactly 2 people in the party.' : `Up to ${mode.split('v')[0]} per side. Your party fills your side first; AI fills the rest.`) : `The party leader picked ${mode}.`;
   const isHost = owner;
   $('#deploy').hidden = false; $('#deploy').disabled = !isHost; $('#deploy').textContent = 'Start match';
   $('#deployClock').textContent = isHost ? `${m.players.length} in the room. Start when everyone is in.` : 'Waiting for the room host to start.';
 }
+$('#roomMap').addEventListener('change', () => nsend({ t: 'roomMap', map: $('#roomMap').value }));
 $('#roomModes').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b && !b.disabled) nsend({ t: 'roomMode', mode: b.dataset.mode }); });
 function showNetLobby(m) {
   $('#roomModeWrap').hidden = true;

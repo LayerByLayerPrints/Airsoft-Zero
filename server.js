@@ -16,7 +16,7 @@ const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT) || 8080;
 const GAME_FILE = path.resolve(__dirname, process.env.GAME_FILE || 'airsoftzero.html');
-const MAPS = ['lumber', 'woods', 'village', 'desert', 'warehouse', 'killhouse', 'office', 'garage', 'quarry', 'junkyard', 'swamp', 'farm', 'rail', 'bunkers'];
+const MAPS = ['lumber', 'woods', 'village', 'desert', 'warehouse', 'killhouse', 'office', 'garage', 'openfield', 'quarry', 'junkyard', 'swamp', 'farm', 'rail', 'bunkers'];
 // game modes a room host can pick: players per side
 const ROOM_MODES = { '1v1': 1, '4v4': 4, '5v5': 5, '8v8': 8 };
 // min: players needed before a match starts forming; max: players per match; team: slots per side (AI fills the rest);
@@ -170,6 +170,12 @@ function handle(c, m) {
       roomUpdate(room);
       break;
     }
+    case 'roomMap': {
+      const room = c.room;
+      if (!room || room.kind !== 'private' || room.owner !== c || room.state !== 'lobby' || !(m.map === 'random' || MAPS.includes(m.map))) return;
+      room.map = m.map; roomUpdate(room);
+      break;
+    }
     case 'roomMode': {
       const room = c.room;
       if (!room || room.kind !== 'private' || room.owner !== c || room.state !== 'lobby' || !ROOM_MODES[m.mode]) return;
@@ -227,7 +233,7 @@ function newRoom(players, kind) {
   return room;
 }
 function roomUpdate(room) {
-  const msg = { t: 'room', code: room.code, mode: room.mode || '4v4', host: (room.owner || room.host).id, players: room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating, uid: p.uid })) };
+  const msg = { t: 'room', code: room.code, mode: room.mode || '4v4', map: room.map || 'random', host: (room.owner || room.host).id, players: room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating, uid: p.uid })) };
   for (const p of room.players) { send(p, msg); notifyFriends(p); }
 }
 // split players into two teams with close total rating, pick the best-connected player as host, pick a field
@@ -239,7 +245,7 @@ function startMatch(room, pl) {
   } else room.players.forEach((p, i) => team.set(p, i < pl.team ? 0 : 1));
   room.host = room.players.reduce((a, b) => (b.rtt < a.rtt ? b : a));
   room.state = 'play';
-  const map = MAPS[Math.floor(Math.random() * MAPS.length)];
+  const map = room.map && room.map !== 'random' && MAPS.includes(room.map) ? room.map : MAPS[Math.floor(Math.random() * MAPS.length)];
   const players = room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating, team: team.get(p), kit: p.kit || 'aeg' }));
   for (const p of room.players) notifyFriends(p);
   for (const p of room.players) send(p, { t: 'match', code: room.code, you: p.id, host: room.host.id, playlist: pl.name, ranked: pl.ranked, team: pl.team, map, players });
