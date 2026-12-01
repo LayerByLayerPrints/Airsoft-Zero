@@ -181,6 +181,13 @@ button{font:inherit;color:inherit}
 #endRank{margin:0;font-size:15px}
 @media (max-width:700px){.mm,.teams{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.radar:after{animation:none}}
+.fcode{letter-spacing:.12em;font-family:ui-monospace,monospace}
+.flist li{display:flex;gap:8px;align-items:center;padding:4px 0}
+.flist .dot{width:9px;height:9px;border-radius:50%;background:#5c5c5c;flex:none}
+.flist .dot.on{background:#57c46a}.flist .dot.busy{background:#e2b33c}
+.flist .who{flex:1;min-width:0}.flist .who small{display:block;color:var(--muted)}
+.flist button{padding:3px 10px;font-size:13px}
+#inviteToast{position:fixed;right:16px;bottom:16px;z-index:60;background:rgba(18,17,14,.96);border:1px solid var(--line);border-radius:10px;padding:12px 14px;display:flex;gap:10px;align-items:center;max-width:340px}
 .netrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
 .netrow input{flex:1 1 180px;min-width:0;background:rgba(0,0,0,.25);border:1px solid var(--line);border-radius:2px;color:var(--fg);font:600 16px var(--cond);letter-spacing:.04em;padding:9px 10px}
 #roomCode{flex:0 0 88px;text-transform:uppercase;letter-spacing:.2em;text-align:center}
@@ -220,6 +227,7 @@ button{font:inherit;color:inherit}
   <div id="hitmark"></div>
   <div id="rangePanel" hidden><b>Firing range</b><div id="rgStats"></div><div id="rgLast" aria-live="polite"></div><div id="rgHint">L next gun · R reload · T optic · Esc menu</div></div>
   <div id="vignette"></div>
+  <div id="inviteToast" hidden role="alert"><span id="inviteText"></span><button type="button" id="inviteJoin">Join</button><button type="button" class="ghost" id="inviteNo">Dismiss</button></div>
   <div id="flashOv" aria-hidden="true"></div>
   <div id="spec" hidden></div>
   <div id="mic" hidden data-state="off"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="5.5" y="1.5" width="5" height="8" rx="2.5" fill="currentColor"/><path d="M3 7.5a5 5 0 0 0 10 0M8 12.5V15M5.5 15h5" stroke="currentColor" stroke-width="1.4" fill="none"/></svg><span id="micLbl">Voice off</span></div>
@@ -322,6 +330,13 @@ button{font:inherit;color:inherit}
             <button type="button" class="gun" id="p-big" data-v="big" aria-pressed="false"><strong>Big battle</strong><span class="chrono">Up to 12 v 12 · real players · unrated</span><span class="desc">Large-scale fights on a big field. AI fills any empty slots.</span></button>
           </div>
           <div class="netrow"><button type="button" class="ghost" id="roomCreate">Create private room</button><input id="roomCode" maxlength="4" aria-label="Room code" placeholder="CODE" autocomplete="off" spellcheck="false"><button type="button" class="ghost" id="roomJoin">Join room</button></div>
+          <div class="opt" id="friendsBox"><h3>Friends</h3>
+            <p class="muted">Your friend code: <b id="myCode" class="fcode"></b> <button type="button" class="ghost" id="copyCode">Copy</button></p>
+            <div class="netrow"><input id="friendCode" maxlength="9" aria-label="Friend code" placeholder="FRIEND CODE" autocomplete="off" spellcheck="false"><button type="button" class="ghost" id="friendAdd">Add friend</button></div>
+            <p class="muted" id="friendMsg" aria-live="polite"></p>
+            <ol class="history flist" id="friendReqs"></ol>
+            <ol class="history flist" id="friendList"><li class="empty">No friends yet. Share your code, or add people from your party.</li></ol>
+          </div>
           <div class="opt"><h3>Voice chat</h3>
             <div class="seg" data-key="voice">
               <button type="button" id="v-on" data-v="on" aria-pressed="true">Open mic</button>
@@ -3339,13 +3354,22 @@ function puff(x, y, z, color, size, life) {
 }
 
 /* ================= audio ================= */
-let AC = null, master = null, noiseBuf = null, verbSend = null, motor = null, soundsThisFrame = 0;
+let AC = null, master = null, noiseBuf = null, verbSend = null, motor = null, soundsThisFrame = 0, voiceBus = null, liveVoices = 0;
+// keep the audio running: browsers pause a page's AudioContext when the output device changes (Bluetooth headsets
+// switching profile as the mic opens), after the tab sleeps, or before the first gesture. Wake it whenever it stops.
+function audioKeepAlive() { if (AC && AC.state !== 'running' && AC.state !== 'closed') AC.resume().catch(() => {}); }
+setInterval(audioKeepAlive, 1000);
+for (const ev of ['pointerdown', 'keydown', 'touchstart', 'focus', 'visibilitychange']) window.addEventListener(ev, audioKeepAlive, { passive: true });
+document.addEventListener('visibilitychange', audioKeepAlive);
 function initAudio() {
   if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
   try {
     AC = new (window.AudioContext || window.webkitAudioContext)();
     const comp = AC.createDynamicsCompressor(); comp.threshold.value = -14; comp.ratio.value = 4; comp.connect(AC.destination);
     master = AC.createGain(); master.gain.value = .6; master.connect(comp);
+    // voice chat has its own path so nothing that ducks the game (a flashbang) can silence your team
+    voiceBus = AC.createGain(); voiceBus.gain.value = 1; voiceBus.connect(comp);
+    AC.onstatechange = audioKeepAlive;
     noiseBuf = AC.createBuffer(1, AC.sampleRate * 2, AC.sampleRate);
     const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
     const verb = AC.createConvolver(), len = AC.sampleRate * 1.6, ir = AC.createBuffer(2, len, AC.sampleRate);
@@ -3355,6 +3379,7 @@ function initAudio() {
   } catch (e) { AC = null; }
 }
 function outNode(vol, pan, dist) {
+  if (!isFinite(vol)) vol = 0; if (!isFinite(pan)) pan = 0; if (!isFinite(dist)) dist = 0;
   const g = AC.createGain(); g.gain.value = vol;
   const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.max(900, 18000 / (1 + dist * .09));
   g.connect(lp);
@@ -3365,14 +3390,18 @@ function outNode(vol, pan, dist) {
   return g;
 }
 function nz(dest, t, freq, q, a, dur, type, vol) {
-  const src = AC.createBufferSource(); src.buffer = noiseBuf; src.playbackRate.value = rand(.9, 1.1);
+  if (!dest || !isFinite(t) || !isFinite(freq) || !isFinite(vol) || !isFinite(dur) || liveVoices > 90) return AC.createBiquadFilter();
+  liveVoices++;
+  const src = AC.createBufferSource(); src.onended = () => { liveVoices--; src.disconnect(); }; src.buffer = noiseBuf; src.playbackRate.value = rand(.9, 1.1);
   const f = AC.createBiquadFilter(); f.type = type || 'bandpass'; f.frequency.value = freq; f.Q.value = q;
   const g = AC.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + a); g.gain.exponentialRampToValueAtTime(.0008, t + a + dur);
   src.connect(f); f.connect(g); g.connect(dest); src.start(t, Math.random() * 1.5); src.stop(t + a + dur + .05);
   return f;
 }
 function osc(dest, t, type, f0, f1, a, dur, vol) {
-  const o = AC.createOscillator(); o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + a + dur);
+  if (!dest || ![t, f0, f1, a, dur, vol].every(isFinite) || f0 <= 0 || f1 <= 0 || liveVoices > 90) return;
+  liveVoices++;
+  const o = AC.createOscillator(); o.onended = () => { liveVoices--; o.disconnect(); }; o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + a + dur);
   const g = AC.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + a); g.gain.exponentialRampToValueAtTime(.0008, t + a + dur);
   o.connect(g); g.connect(dest); o.start(t); o.stop(t + a + dur + .05);
 }
@@ -4355,7 +4384,7 @@ function flashPlayer(I, S) {
   if (S > .05 && AC) {
     // everything goes muffled under a ringing that slowly fades
     const now = AC.currentTime, g = master.gain, base = .6;
-    g.cancelScheduledValues(now); g.setValueAtTime(base * (1 - .96 * S), now + .02); g.linearRampToValueAtTime(base * (1 - .75 * S), now + 2 + 4 * S); g.linearRampToValueAtTime(base, now + 4 + 9 * S);
+    g.cancelScheduledValues(now); g.setValueAtTime(g.value, now); g.linearRampToValueAtTime(base * (1 - .85 * S), now + .03); g.linearRampToValueAtTime(base * (1 - .6 * S), now + 2 + 4 * S); g.linearRampToValueAtTime(base, now + 4 + 9 * S);
     if (FLASH.ring) { try { FLASH.ring.stop(); } catch (e) {} }
     const o = AC.createOscillator(), o2 = AC.createOscillator(), rg = AC.createGain();
     o.frequency.value = 3600 + Math.random() * 500; o2.frequency.value = o.frequency.value * 1.007;
@@ -6542,6 +6571,8 @@ const tierOf = r => { let t = TIERS[0]; for (const x of TIERS) if (r >= x[0]) t 
 const diffFor = r => r < 1050 ? 'recruit' : r < 1400 ? 'regular' : 'veteran';
 const profile = { name: 'Operator', rating: 1000, wins: 0, losses: 0, history: [], xp: 0 };
 try { Object.assign(profile, JSON.parse(store.get('profile') || '{}')); } catch (e) {}
+if (!/^[A-Z2-9]{8}$/.test(profile.uid || '')) { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; profile.uid = Array.from({ length: 8 }, () => A[Math.floor(Math.random() * A.length)]).join(''); }
+if (!Array.isArray(profile.friends)) profile.friends = [];
 const saveProfile = () => store.set('profile', JSON.stringify(profile));
 let mm = null, mmTimer = 0, settingsBackup = null, menuTab = 'custom';
 // levels: XP from every match in every mode (hits, rounds, the result); each level needs a little more than the last
@@ -6753,6 +6784,7 @@ let netGame = false;
 const r2 = v => Math.round(v * 100) / 100, r3 = v => Math.round(v * 1000) / 1000, r4 = v => Math.round(v * 10000) / 10000;
 function defaultServer() { return window.AZ_HOSTED && /^https?:$/.test(location.protocol) ? location.origin.replace(/^http/, 'ws') : ''; }
 function netStatus(text) { $('#netStatus').textContent = text; }
+function helloMsg() { return { t: 'hello', name: profile.name, rating: profile.rating, kit: settings.loadout, uid: profile.uid, friends: (profile.friends || []).map(f => f.uid) }; }
 function nsend(o) { if (net.ws && net.ws.readyState === 1) net.ws.send(JSON.stringify(o)); }
 function relay(d, to) { nsend({ t: 'relay', to: to || 'all', d }); }
 function netConnect(then) {
@@ -6765,7 +6797,7 @@ function netConnect(then) {
   let ws;
   try { ws = new WebSocket(url); } catch (e) { netStatus('That address is not valid. It should start with ws:// or wss://'); return; }
   net.ws = ws; ws.binaryType = 'arraybuffer';
-  ws.onopen = () => { net.connected = true; nsend({ t: 'hello', name: profile.name, rating: profile.rating, kit: settings.loadout }); netStatus('Connected'); $('#netConnect').textContent = 'Connected'; if (then) then(); };
+  ws.onopen = () => { net.connected = true; nsend(helloMsg()); netStatus('Connected'); $('#netConnect').textContent = 'Connected'; if (then) then(); };
   ws.onmessage = e => { if (typeof e.data !== 'string') { voiceFrame(e.data); return; } let m; try { m = JSON.parse(e.data); } catch (err) { return; } onNet(m); };
   ws.onclose = () => {
     const was = net.connected; net.connected = false; net.ws = null; $('#netConnect').textContent = 'Connect';
@@ -6778,7 +6810,7 @@ function netConnect(then) {
 function findNet() {
   profile.name = ($('#callsign').value || '').trim().slice(0, 16) || 'Operator'; saveProfile();
   netConnect(() => {
-    nsend({ t: 'hello', name: profile.name, rating: profile.rating, kit: settings.loadout });
+    nsend(helloMsg());
     const key = ['ranked', 'big', 'duel'].includes(settings.playlist) ? settings.playlist : 'quick';
     nsend({ t: 'queue', playlist: key });
     mm = { online: true, phase: 'search', t0: performance.now(), playlist: { name: { quick: 'Quick play', ranked: 'Ranked', big: 'Big battle', duel: '1v1 Duel' }[key], ranked: key === 'ranked' || key === 'duel' } };
@@ -6800,7 +6832,7 @@ function lobbyRow(p, me, ai, pid, kick) { return `<li class="${me ? 'me' : ''}"$
 function showRoom(m) {
   const prev = net.party, wasIn = prev && prev.code === m.code;
   if (wasIn && m.players.length > prev.players.length) sndJoin();
-  net.party = m; partyBar();
+  net.party = m; partyBar(); renderFriends();
   if (vc.state === 'off' && settings.voice === 'on') voiceBegin();
   // back from a match: wait on the results screen; "Back to party" returns here
   if (netGame || !$('#end').hidden || (mm && mm.online && mm.phase !== 'room' && mm.phase !== 'partyHidden')) { $('#again').textContent = 'Back to party'; return; }
@@ -6814,6 +6846,7 @@ function partyLobby(m) {
   $('#mmPlaylist').textContent = `Share the code ${m.code} with your friends. The first ones in play on your side; AI fills empty slots.`;
   const owner = m.host === net.id;
   $('#lobBlue').innerHTML = m.players.map(p => lobbyRow({ ...p, role: p.id === m.host ? 'Party leader' : 'In party' }, p.id === net.id, false, p.id, owner && p.id !== net.id)).join('');
+  for (const p of m.players) if (p.uid && p.id !== net.id && !isFriend(p.uid)) { const li = document.querySelector(`#lobBlue li[data-pid="${p.id}"]`); if (li) li.insertAdjacentHTML('afterbegin', `<button type="button" class="kick" data-friend="${p.uid}">Add friend</button>`); }
   $('#lobRed').innerHTML = '<li><span>The party stays together after each match</span><span></span><b></b></li>';
   $('#mmLeave').textContent = 'Leave party'; $('#mmHide').hidden = false;
   // the party leader picks the game mode; everyone sees it
@@ -6884,8 +6917,50 @@ function startNetGame(d) {
   locked = !!document.pointerLockElement; lockFailed = false;
 }
 function netUnitFor(pid) { return units.find(u => u.pid === pid); }
+// ---- friends ----
+const fr = { presence: new Map(), reqs: [] };
+const isFriend = uid => (profile.friends || []).some(f => f.uid === uid);
+const ST_TEXT = { offline: 'Offline', online: 'Online', party: 'In a party', queue: 'Searching for a match', match: 'In a match' };
+function friendMsg(t) { $('#friendMsg').textContent = t; }
+function renderFriends() {
+  $('#myCode').textContent = profile.uid.slice(0, 4) + '-' + profile.uid.slice(4);
+  $('#friendReqs').innerHTML = fr.reqs.map(r => `<li><span class="dot on"></span><span class="who">${esc(r.name)}<small>wants to be friends</small></span><button type="button" data-acc="${r.from}">Accept</button><button type="button" class="ghost" data-dec="${r.from}">Decline</button></li>`).join('');
+  const list = (profile.friends || []).slice().sort((a, b) => (fr.presence.get(b.uid)?.st !== 'offline') - (fr.presence.get(a.uid)?.st !== 'offline'));
+  $('#friendList').innerHTML = list.length ? list.map(f => {
+    const p = fr.presence.get(f.uid) || { st: 'offline' }, on = p.st !== 'offline', mine = net.party && net.party.players.some(q => q.uid === f.uid);
+    return `<li><span class="dot ${p.st === 'online' ? 'on' : on ? 'busy' : ''}"></span><span class="who">${esc(p.name || f.name)}<small>${mine ? 'In your party' : ST_TEXT[p.st] || 'Offline'}</small></span>` +
+      (on && !mine && p.st !== 'match' ? `<button type="button" data-inv="${f.uid}">Invite</button>` : '') +
+      (p.code && !mine ? `<button type="button" class="ghost" data-join="${p.code}">Join</button>` : '') +
+      `<button type="button" class="ghost" data-rm="${f.uid}" aria-label="Remove ${esc(f.name)}">Remove</button></li>`;
+  }).join('') : '<li class="empty">No friends yet. Share your code, or add people from your party.</li>';
+}
+function addFriendLocal(uid, name) {
+  if (!isFriend(uid)) profile.friends.push({ uid, name: name || 'Operator' }); else profile.friends.find(f => f.uid === uid).name = name || profile.friends.find(f => f.uid === uid).name;
+  saveProfile(); nsend({ t: 'friendList', list: profile.friends.map(f => f.uid) }); renderFriends();
+}
+function sendFriendReq(code) {
+  code = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (!/^[A-Z2-9]{8}$/.test(code)) { friendMsg('Friend codes are 8 letters and numbers, like ABCD-2345.'); return; }
+  if (code === profile.uid) { friendMsg("That's your own code."); return; }
+  if (isFriend(code)) { friendMsg("You're already friends."); return; }
+  profile.name = ($('#callsign').value || '').trim().slice(0, 16) || profile.name; saveProfile();
+  netConnect(() => { nsend(helloMsg()); nsend({ t: 'friendReq', to: code }); });
+}
+function showInvite(m) {
+  sndJoin();
+  $('#inviteText').textContent = `${m.name} invited you to their party.`; $('#inviteToast').hidden = false;
+  $('#inviteJoin').onclick = () => { $('#inviteToast').hidden = true; if (netGame) return; if (net.party) leaveParty(); nsend({ t: 'join', code: m.code }); };
+  $('#inviteNo').onclick = () => { $('#inviteToast').hidden = true; };
+  clearTimeout(showInvite.t); showInvite.t = setTimeout(() => { $('#inviteToast').hidden = true; }, 30000);
+}
 function onNet(m) {
   switch (m.t) {
+    case 'presence': for (const p of m.list) { fr.presence.set(p.uid, p); const f = (profile.friends || []).find(f => f.uid === p.uid); if (f && p.name && f.name !== p.name) { f.name = p.name; saveProfile(); } } renderFriends(); break;
+    case 'friendReq': if (!isFriend(m.from) && !fr.reqs.some(r => r.from === m.from)) { fr.reqs.push(m); sndJoin(); feed(`${esc(m.name)} sent you a friend request`, 'call'); } renderFriends(); break;
+    case 'friendSent': friendMsg(m.online ? 'Friend request sent.' : "Request sent. They'll see it next time they're online."); $('#friendCode').value = ''; break;
+    case 'friendAdded': addFriendLocal(m.uid, m.name); friendMsg(`You and ${m.name} are now friends.`); break;
+    case 'invite': showInvite(m); break;
+    case 'inviteSent': friendMsg(`Invited ${m.name} to your party.`); break;
     case 'welcome': net.id = m.id; netStatus(`Connected · ${m.online} player${m.online === 1 ? '' : 's'} online`); break;
     case 'queue':
       if (mm && mm.online && mm.phase === 'search' && mm.lastSearch && m.searching > mm.lastSearch) sndJoin();
@@ -7007,12 +7082,27 @@ function netAbort(msg) {
 }
 $('#netUrl').value = store.get('server') || defaultServer();
 $('#netConnect').addEventListener('click', () => netConnect());
-$('#roomCreate').addEventListener('click', () => { profile.name = ($('#callsign').value || '').trim().slice(0, 16) || 'Operator'; saveProfile(); netConnect(() => { nsend({ t: 'hello', name: profile.name, rating: profile.rating, kit: settings.loadout }); nsend({ t: 'create' }); }); });
+renderFriends();
+$('#copyCode').addEventListener('click', () => { const t = $('#myCode').textContent; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => friendMsg('Copied ' + t), () => friendMsg('Your code is ' + t)); });
+$('#friendAdd').addEventListener('click', () => sendFriendReq($('#friendCode').value));
+$('#friendCode').addEventListener('keydown', e => { if (e.key === 'Enter') sendFriendReq($('#friendCode').value); });
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.acc) { const r = fr.reqs.find(r => r.from === b.dataset.acc); fr.reqs = fr.reqs.filter(q => q !== r); nsend({ t: 'friendAccept', to: b.dataset.acc, name: r && r.name }); renderFriends(); }
+  else if (b.dataset.dec) { fr.reqs = fr.reqs.filter(q => q.from !== b.dataset.dec); renderFriends(); }
+  else if (b.dataset.rm) { const f = profile.friends.find(f => f.uid === b.dataset.rm); if (f && confirm(`Remove ${f.name} from your friends?`)) { profile.friends = profile.friends.filter(q => q !== f); saveProfile(); nsend({ t: 'friendList', list: profile.friends.map(f => f.uid) }); renderFriends(); } }
+  else if (b.dataset.inv) { profile.name = ($('#callsign').value || '').trim().slice(0, 16) || profile.name; netConnect(() => { nsend(helloMsg()); nsend({ t: 'invite', to: b.dataset.inv }); }); }
+  else if (b.dataset.join) { netConnect(() => { nsend(helloMsg()); if (net.party) leaveParty(); nsend({ t: 'join', code: b.dataset.join }); }); }
+  else if (b.dataset.friend) { nsend({ t: 'friendReq', to: b.dataset.friend }); b.textContent = 'Sent'; b.disabled = true; }
+});
+// friends need to see you online: connect quietly on launch when there's a server to connect to
+if ($('#netUrl').value) setTimeout(() => { if (!net.ws) netConnect(); }, 600);
+$('#roomCreate').addEventListener('click', () => { profile.name = ($('#callsign').value || '').trim().slice(0, 16) || 'Operator'; saveProfile(); netConnect(() => { nsend(helloMsg()); nsend({ t: 'create' }); }); });
 $('#roomJoin').addEventListener('click', () => {
   const code = ($('#roomCode').value || '').trim().toUpperCase();
   if (code.length !== 4) { netStatus('Room codes are 4 letters.'); return; }
   profile.name = ($('#callsign').value || '').trim().slice(0, 16) || 'Operator'; saveProfile();
-  netConnect(() => { nsend({ t: 'hello', name: profile.name, rating: profile.rating, kit: settings.loadout }); nsend({ t: 'join', code }); });
+  netConnect(() => { nsend(helloMsg()); nsend({ t: 'join', code }); });
 });
 $('#practice').addEventListener('click', () => findMatch());
 
@@ -7056,6 +7146,7 @@ function voiceBegin() {
       initAudio(); if (!AC) { vc.state = 'blocked'; voiceUI(); return; }
       if (AC.state === 'suspended') AC.resume();
       vc.stream = stream; vc.state = 'live';
+      for (const tr of stream.getAudioTracks()) tr.onended = () => { if (vc.stream === stream && settings.voice === 'on' && voiceOn()) setTimeout(() => { if (vc.stream === stream) voiceBegin(); }, 800); };
       vc.src = AC.createMediaStreamSource(stream);
       vc.proc = AC.createScriptProcessor(2048, 1, 1);
       vc.sink = AC.createGain(); vc.sink.gain.value = 0;
@@ -7090,8 +7181,8 @@ function voiceSpeaker(pid) {
   const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
   sp.radioG = AC.createGain(); sp.radioG.gain.value = 0; sp.nearG = AC.createGain(); sp.nearG.gain.value = 0;
   sp.pan = AC.createStereoPanner ? AC.createStereoPanner() : null;
-  sp.in.connect(hp); hp.connect(lp); lp.connect(sp.radioG); sp.radioG.connect(master);
-  sp.in.connect(sp.nearG); if (sp.pan) { sp.nearG.connect(sp.pan); sp.pan.connect(master); } else sp.nearG.connect(master);
+  sp.in.connect(hp); hp.connect(lp); lp.connect(sp.radioG); sp.radioG.connect(voiceBus || master);
+  sp.in.connect(sp.nearG); if (sp.pan) { sp.nearG.connect(sp.pan); sp.pan.connect(voiceBus || master); } else sp.nearG.connect(voiceBus || master);
   vc.speakers.set(pid, sp); return sp;
 }
 function voiceFrame(buf) {

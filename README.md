@@ -28,6 +28,17 @@ Voice needs the game opened over **https** (like your Render address) or **local
 
 **Parties:** **Create private room** starts a party, and friends join with its 4-letter code. The party stays together between matches. Its leader picks the game mode (1v1, 4v4, 5v5 or 8v8), starts matches and can kick people, and the first people to join play on the leader's side, with AI filling the empty slots. **Back to menu** keeps you in the party; **Leave party** takes you out.
 
+## Friends
+
+Every player has a permanent 8-character friend code (shown under **Online → Friends**), kept in their browser.
+
+- **Add a friend** by typing their code, or press **Add friend** next to someone in your party lobby. They get a request to accept or decline. A request to someone who is offline waits on the server until they next connect (it is lost if the server restarts).
+- **The list shows** whether each friend is offline, online, in a party, searching for a match, or in a match.
+- **Invite** an online friend and they get a pop-up with a Join button. If you are not in a party yet, inviting starts one.
+- **Join** a friend who is sitting in a party lobby straight from your list.
+
+The friends list itself is saved in each player's browser; the server only tracks who is online and passes requests and invites along. The game connects to the server when it opens so friends can see you online.
+
 ## Play on your own computer or home network
 
 You need Node.js 18 or newer.

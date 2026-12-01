@@ -63,6 +63,17 @@ const forming = { quick: 0, ranked: 0, big: 0, duel: 0 };
 const rooms = new Map();
 let nextId = 1;
 
+// ---- friends ----
+// Each player has a permanent friend code (made and kept by their browser). The server only tracks who is online and
+// passes requests and invites along; anything for someone offline waits here until they connect (lost on restart).
+const byUid = new Map(), pending = new Map();
+const validUid = u => typeof u === 'string' && /^[A-Z2-9]{8}$/.test(u);
+function statusOf(c) { return !c ? 'offline' : c.room ? (c.room.state === 'play' ? 'match' : 'party') : c.queue ? 'queue' : 'online'; }
+function presenceOf(uid) { const c = byUid.get(uid); return { uid, name: c ? c.name : undefined, st: statusOf(c), code: c && c.room && c.room.kind === 'private' && c.room.state === 'lobby' ? c.room.code : undefined }; }
+function sendPresence(c) { if (c.friends && c.friends.length) send(c, { t: 'presence', list: c.friends.map(presenceOf) }); }
+function notifyFriends(c) { if (!c.uid) return; const p = presenceOf(c.uid); for (const o of clients.values()) if (o !== c && o.friends && o.friends.includes(c.uid)) send(o, { t: 'presence', list: [p] }); }
+function toUid(uid, msg) { const c = byUid.get(uid); if (c) send(c, msg); else { const q = pending.get(uid) || []; if (q.length < 30) q.push(msg); pending.set(uid, q); } return !!c; }
+
 // Voice goes through the server so it works on any network. Everyone in the same party or match hears it;
 // the game decides who hears what (team radio, enemies only up close). Capped at about 40 KB/s per talker.
 function voiceRelay(c, raw) {
@@ -95,11 +106,51 @@ function handle(c, m) {
       c.name = cleanName(m.name);
       c.rating = Math.max(0, Math.min(4000, Math.round(Number(m.rating) || 1000)));
       c.kit = typeof m.kit === 'string' ? m.kit.slice(0, 12) : 'aeg';
+      if (validUid(m.uid)) {
+        c.uid = m.uid; byUid.set(c.uid, c);
+        c.friends = Array.isArray(m.friends) ? m.friends.filter(validUid).slice(0, 200) : [];
+        const q = pending.get(c.uid); if (q) { pending.delete(c.uid); for (const msg of q) send(c, msg); }
+        sendPresence(c); notifyFriends(c);
+      }
       break;
+    case 'friendReq': {
+      if (!c.uid || !validUid(m.to) || m.to === c.uid) return;
+      const online = toUid(m.to, { t: 'friendReq', from: c.uid, name: c.name });
+      send(c, { t: 'friendSent', to: m.to, online });
+      break;
+    }
+    case 'friendAccept': {
+      if (!c.uid || !validUid(m.to)) return;
+      toUid(m.to, { t: 'friendAdded', uid: c.uid, name: c.name });
+      const o = byUid.get(m.to);
+      if (c.friends && !c.friends.includes(m.to)) c.friends.push(m.to);
+      if (o && o.friends && !o.friends.includes(c.uid)) o.friends.push(c.uid);
+      send(c, { t: 'friendAdded', uid: m.to, name: o ? o.name : cleanName(m.name) });
+      sendPresence(c); if (o) sendPresence(o);
+      break;
+    }
+    case 'friendList':
+      if (!c.uid) return;
+      c.friends = Array.isArray(m.list) ? m.list.filter(validUid).slice(0, 200) : [];
+      sendPresence(c);
+      break;
+    case 'invite': {
+      if (!c.uid || !validUid(m.to)) return;
+      const o = byUid.get(m.to); if (!o) return send(c, { t: 'error', msg: "Your friend isn't online right now." });
+      // inviting starts a party if you aren't in one
+      if (!c.room || c.room.kind !== 'private' || c.room.state !== 'lobby') {
+        if (c.room && c.room.state === 'play') return send(c, { t: 'error', msg: 'Finish your match first.' });
+        unqueue(c); leaveRoom(c);
+        const room = newRoom([c], 'private'); room.host = c; room.owner = c; room.mode = '4v4'; roomUpdate(room);
+      }
+      send(o, { t: 'invite', from: c.uid, name: c.name, code: c.room.code });
+      send(c, { t: 'inviteSent', to: m.to, name: o.name });
+      break;
+    }
     case 'queue': {
       if (!PLAYLISTS[m.playlist]) return send(c, { t: 'error', msg: 'Unknown playlist.' });
       leaveRoom(c); unqueue(c);
-      c.queue = m.playlist; c.queuedAt = Date.now(); queues[m.playlist].push(c);
+      c.queue = m.playlist; c.queuedAt = Date.now(); queues[m.playlist].push(c); notifyFriends(c);
       break;
     }
     case 'unqueue': unqueue(c); break;
@@ -176,8 +227,8 @@ function newRoom(players, kind) {
   return room;
 }
 function roomUpdate(room) {
-  const msg = { t: 'room', code: room.code, mode: room.mode || '4v4', host: (room.owner || room.host).id, players: room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating })) };
-  for (const p of room.players) send(p, msg);
+  const msg = { t: 'room', code: room.code, mode: room.mode || '4v4', host: (room.owner || room.host).id, players: room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating, uid: p.uid })) };
+  for (const p of room.players) { send(p, msg); notifyFriends(p); }
 }
 // split players into two teams with close total rating, pick the best-connected player as host, pick a field
 function startMatch(room, pl) {
@@ -190,12 +241,13 @@ function startMatch(room, pl) {
   room.state = 'play';
   const map = MAPS[Math.floor(Math.random() * MAPS.length)];
   const players = room.players.map(p => ({ id: p.id, name: p.name, rating: p.rating, team: team.get(p), kit: p.kit || 'aeg' }));
+  for (const p of room.players) notifyFriends(p);
   for (const p of room.players) send(p, { t: 'match', code: room.code, you: p.id, host: room.host.id, playlist: pl.name, ranked: pl.ranked, team: pl.team, map, players });
   console.log(`match ${room.code}: ${pl.name}, ${players.length} players, host ${room.host.name}`);
 }
 function leaveRoom(c) {
   const room = c.room; if (!room) return;
-  c.room = null;
+  c.room = null; notifyFriends(c);
   room.players = room.players.filter(p => p !== c);
   if (!room.players.length) { rooms.delete(room.code); return; }
   if (room.owner === c) room.owner = room.players[0];
@@ -216,7 +268,7 @@ function unqueue(c) {
   queues[c.queue] = queues[c.queue].filter(p => p !== c);
   c.queue = null;
 }
-function drop(c) { unqueue(c); leaveRoom(c); clients.delete(c.id); }
+function drop(c) { unqueue(c); leaveRoom(c); clients.delete(c.id); if (c.uid && byUid.get(c.uid) === c) { byUid.delete(c.uid); notifyFriends(c); } }
 
 /* ---------- matchmaking loop ---------- */
 setInterval(() => {
