@@ -16,7 +16,7 @@ const { WebSocketServer } = require('ws');
 
 const PORT = Number(process.env.PORT) || 8080;
 const GAME_FILE = path.resolve(__dirname, process.env.GAME_FILE || 'airsoftzero.html');
-const MAPS = ['lumber', 'woods', 'village', 'desert', 'warehouse', 'killhouse'];
+const MAPS = ['lumber', 'woods', 'village', 'desert', 'warehouse', 'killhouse', 'office', 'garage', 'quarry', 'junkyard', 'swamp', 'farm', 'rail', 'bunkers'];
 // game modes a room host can pick: players per side
 const ROOM_MODES = { '1v1': 1, '4v4': 4, '5v5': 5, '8v8': 8 };
 // min: players needed before a match starts forming; max: players per match; team: slots per side (AI fills the rest);
