@@ -3858,7 +3858,7 @@ function callout(b, text) {
 }
 function registerHit(u, shooter, dist) {
   if (!u.alive) return;
-  u.alive = false; u.outT = 0; u.state = 'out'; u.path = null; u.vx = u.vz = 0;
+  u.alive = false; u.hitT = game.time; u.outT = 0; u.state = 'out'; u.path = null; u.vx = u.vz = 0;
   updateRoster();
   if (shooter === player) { game.stats.hits++; game.stats.longest = Math.max(game.stats.longest, dist); hitmarkT = .3; sndConfirm(); }
   feed(`${nameHTML(u)} hit by ${shooter === player ? '<b>you</b>' : nameHTML(shooter)} <span style="color:var(--muted)">${dist.toFixed(0)} m</span>`);
@@ -4154,22 +4154,41 @@ function finishReload() {
   if (pl.ammo > 0) pl.mags[bi] = pl.ammo; else pl.mags.splice(bi, 1);
   pl.ammo = fresh; pl.mags.sort((a, b) => b - a); updateAmmo();
 }
+// closest approach between the BB's path this step (P→Q) and a body segment (A→B): returns [distance², t along P→Q]
+function segSeg(px, py, pz, qx, qy, qz, ax, ay, az, bx, by, bz) {
+  const d1x = qx - px, d1y = qy - py, d1z = qz - pz, d2x = bx - ax, d2y = by - ay, d2z = bz - az, rx = px - ax, ry = py - ay, rz = pz - az;
+  const a = d1x * d1x + d1y * d1y + d1z * d1z, e = d2x * d2x + d2y * d2y + d2z * d2z, f = d2x * rx + d2y * ry + d2z * rz;
+  let s = 0, t = 0;
+  if (a < 1e-9) { t = e > 1e-9 ? clamp(f / e, 0, 1) : 0; }
+  else {
+    const c = d1x * rx + d1y * ry + d1z * rz;
+    if (e < 1e-9) s = clamp(-c / a, 0, 1);
+    else { const b = d1x * d2x + d1y * d2y + d1z * d2z, den = a * e - b * b; s = den > 1e-9 ? clamp((b * f - c * e) / den, 0, 1) : 0; t = (b * s + f) / e; if (t < 0) { t = 0; s = clamp(-c / a, 0, 1); } else if (t > 1) { t = 1; s = clamp((b - c) / a, 0, 1); } }
+  }
+  const x = px + d1x * s - (ax + d2x * t), y = py + d1y * s - (ay + d2y * t), z = pz + d1z * s - (az + d2z * t);
+  return [x * x + y * y + z * z, s];
+}
+// the body as capsules that follow the pose: legs, a torso that leans with you, the head; lying prone, one long body
+// along the ground the way you're facing
 function hitUnitTest(b, px, py, pz, qx, qy, qz) {
   let best = 2, hu = null;
-  const sdx = qx - px, sdy = qy - py, sdz = qz - pz, len2 = sdx * sdx + sdz * sdz || 1e-9, len3 = len2 + sdy * sdy;
+  const test = (u, r, ax, ay, az, bx, by, bz) => { const [d2, t] = segSeg(px, py, pz, qx, qy, qz, ax, ay, az, bx, by, bz); if (d2 < r * r && t < best) { best = t; hu = u; } return d2; };
   for (const u of units) {
     if (!u.alive || u.team === b.team) continue;
-    const uy = u.y || 0, h = height(u);
-    let t = clamp(((u.x - px) * sdx + (u.z - pz) * sdz) / len2, 0, 1);
-    let cx = px + sdx * t - u.x, cz = pz + sdz * t - u.z;
-    const y = py + sdy * t;
-    const br = .24 + (u.proneK || 0) * .3; if (cx * cx + cz * cz < br * br && y >= uy && y <= uy + Math.max(.3, h - .27)) { if (t < best) { best = t; hu = u; } }
-    const hx = u.x + u.leanX, hy = uy + h - .13, hz = u.z + u.leanZ;
-    t = clamp(((hx - px) * sdx + (hy - py) * sdy + (hz - pz) * sdz) / len3, 0, 1);
-    cx = px + sdx * t - hx; const cy = py + sdy * t - hy; cz = pz + sdz * t - hz;
-    const d2 = cx * cx + cy * cy + cz * cz;
-    if (d2 < .14 * .14) { if (t < best) { best = t; hu = u; } }
-    else if (d2 < 1.1 && !(b.nm & (1 << u.idx))) {
+    const uy = u.y || 0, h = height(u), lx = u.leanX || 0, lz = u.leanZ || 0, pk = u.proneK || 0;
+    let hd2;
+    if (pk > .5) {
+      const fx = Math.cos(u.ang), fz = Math.sin(u.ang);
+      test(u, .26, u.x + fx * .35, uy + .2, u.z + fz * .35, u.x - fx * 1.25, uy + .17, u.z - fz * 1.25);
+      hd2 = test(u, .16, u.x + fx * .62, uy + .3, u.z + fz * .62, u.x + fx * .62, uy + .3, u.z + fz * .62);
+    } else {
+      const hipY = uy + h * .5;
+      test(u, .2, u.x, uy + .08, u.z, u.x, hipY, u.z);                                            // legs
+      test(u, .29, u.x + lx * .2, hipY, u.z + lz * .2, u.x + lx * .8, uy + h - .3, u.z + lz * .8); // torso, kit and arms
+      hd2 = test(u, .15, u.x + lx, uy + h - .14, u.z + lz, u.x + lx, uy + h - .12, u.z + lz);       // head
+    }
+    // a near miss past the head: you hear it crack past; bots feel suppressed
+    if (hu !== u && hd2 < 1.1 && !(b.nm & (1 << u.idx))) {
       b.nm |= 1 << u.idx;
       if (u.isPlayer) { const s = spatial(px, pz); sndWhizz(s.pan); $('#vignette').style.opacity = .3; setTimeout(() => { if (player.alive) $('#vignette').style.opacity = 0; }, 220); }
       else { u.suppress = Math.min(3, u.suppress + .7); u.threat = { x: b.owner.x, z: b.owner.z }; u.threatT = game.time; }
@@ -4232,7 +4251,10 @@ function updateBBs(dt) {
         const ix = b.x + (nx - b.x) * uh.t, iy = b.y + (ny - b.y) * uh.t, iz = b.z + (nz - b.z) * uh.t;
         puff(ix, iy, iz, 0xffffff, .05, .25); sndImpact(ix, iz, 'body');
         b.hitDone = true; if (b.bounced && b.owner === player) feed('Ricochet hit');
-        if (!netGame || net.host) netHit(uh.u, b.owner, Math.hypot(ix - b.ox, iz - b.oz));
+        const hd = Math.hypot(ix - b.ox, iz - b.oz);
+        if (!netGame) netHit(uh.u, b.owner, hd);
+        else if (net.host) { if (!(b.owner && b.owner.remote)) netHit(uh.u, b.owner, hd); }   // a remote player's own game claims their hits
+        else if (b.owner === player) relay({ t: 'hitclaim', v: units.indexOf(uh.u), s: units.indexOf(player), d: r2(hd) }, 'host');
         b.vx = -nvx * .1; b.vy = 1; b.vz = -nvz * .1; b.x = ix; b.y = iy; b.z = iz; b.bounced = true; continue;
       }
       if (tHit <= 1) {
@@ -7001,6 +7023,12 @@ function onRelay(from, d) {
     }
     case 'breach': { const dr = doors[d.i]; if (dr) breachDoor(dr, d.p, d.d); break; }
     case 'kthrow': { const o = units[d.o]; if (o && Array.isArray(d.p)) spawnThrownKnife(o, d.p, d.v, true, d.s); break; }
+    case 'hitclaim': {
+      // a player's game saw their BB hit someone: the host applies it (a BB already in the air still counts if they were just hit)
+      if (!net.host) break; const v = units[d.v], s2 = units[d.s];
+      if (v && s2 && v.alive && v.team !== s2.team && (s2.alive || game.time - (s2.hitT || -9) < 1.5) && d.d < 150) netHit(v, s2, d.d);
+      break;
+    }
     case 'knife': { if (!net.host) break; const v = units[d.v], s2 = units[d.s]; if (v && s2 && v.alive && s2.alive && Math.hypot(v.x - s2.x, v.z - s2.z) < 2.2) netHit(v, s2, Math.hypot(v.x - s2.x, v.z - s2.z)); break; }
     case 'door': { const dr = doors[d.i]; if (dr) { dr.target = d.o; dr.dir = d.d; if (d.g) { dr.open = d.o; dr.av = d.v || 0; doorBounds(dr); } else dr.av = 0; if (!d.o) dr.closeT = game.time; } break; }
     case 'gr': { const u = units[d.o]; if (u && GR_KIND[d.k] && Array.isArray(d.p)) throwGrenade(u, d.k, d.p, d.v, true); break; }
