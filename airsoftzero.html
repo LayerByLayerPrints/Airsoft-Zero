@@ -3291,7 +3291,9 @@ function makeSoldier(team, kitKey, self) {
 
 /* ================= units ================= */
 let units = [], player = null;
-const height = u => lerp(1.78 - .53 * u.crouch, .45, u.proneK || 0);
+// posture is either standing or crouched: small crouch values (suppressed, holding) still stand full height
+const crouchQ = u => { const c = clamp(((u.crouch || 0) - .3) / .4, 0, 1); return c * c * (3 - 2 * c); };
+const height = u => lerp(1.78 - .53 * crouchQ(u), .45, u.proneK || 0);
 const eyeY = u => { const base = 1.64 - .54 * u.crouch, p = u.proneK || 0; if (!p) return base; const kneel = Math.min(base, .95); return p < .45 ? lerp(base, kneel, ease(p / .45)) : lerp(kneel, u.proneEye || .3, ease((p - .45) / .55)); };
 // your own body in first person: legs, boots, torso and kit stay; the head and neck are hidden so they do not block the
 // camera, and the arms and gun are the first-person ones
@@ -5725,8 +5727,9 @@ function animateRig(u, dt) {
   const run = clamp((sp - 2.6) / 2.2, 0, 1), stride = 1.45 + .75 * run;
   u.phase += (back ? -1 : 1) * sp * dt / stride * TAU;
   const mvK = clamp(sp / 1.1, 0, 1);
-  u.kneelK = smooth(u.kneelK, u.crouch * (1 - mvK), 6, dt);
-  const kn = u.kneelK, cw = u.crouch * mvK;
+  const cq = crouchQ(u);
+  u.kneelK = smooth(u.kneelK, cq * (1 - mvK), 6, dt);
+  const kn = u.kneelK, cw = cq * mvK;
   const thA = (.32 + .36 * run) * mvK, knA = (.5 + .8 * run) * mvK, ph = u.phase;
   const legPose = (p, kTh, kKn, kAn) => {
     const th = -Math.sin(p) * thA - cw * .5;
@@ -7035,7 +7038,7 @@ function onRelay(from, d) {
   const now = performance.now();
   switch (d.t) {
     case 'st': { const u = netUnitFor(from); if (u && u.remote) u.net = { ...d, at: now }; break; }
-    case 'bots': if (!net.host) for (const e of d.b) { const u = units[e[0]]; if (u && u.puppet) u.net = { x: e[1], z: e[2], a: e[3], p: e[4], c: e[5], vx: e[6], vz: e[7], w: e[8], r: e[9], dr: e[10], tg: e[11], at: now }; } break;
+    case 'bots': if (!net.host) for (const e of d.b) { const u = units[e[0]]; if (u && u.puppet) u.net = { x: e[1], z: e[2], a: e[3], p: e[4], c: e[5], vx: e[6], vz: e[7], w: e[8], r: e[9], dr: e[10], tg: e[11], y: e[12] || 0, pk: e[13] || 0, lx: e[14] || 0, lz: e[15] || 0, at: now }; } break;
     case 'shot': {
       const u = units[d.s], G = LOADOUTS[d.g]; if (!u || !G || !Array.isArray(d.d)) break;
       for (const v of d.d) spawnBB(u, G, d.o[0], d.o[1], d.o[2], v[0], v[1], v[2], !!d.tr);
@@ -7085,7 +7088,7 @@ function netTick(dt) {
     if (net.botT <= 0) {
       net.botT = .066;
       const b = [];
-      units.forEach((u, i) => { if (!u.isPlayer && !u.remote) b.push([i, r2(u.x), r2(u.z), r3(u.ang), r3(u.aimPitch), r2(u.crouch), r2(u.vx), r2(u.vz), u.weapon | 0, u.reloading > 0 ? r2(1 - u.reloading / u.reloadTotal) : 0, r2(u.drawT || 0), u.target ? 1 : 0]); });
+      units.forEach((u, i) => { if (!u.isPlayer && !u.remote) b.push([i, r2(u.x), r2(u.z), r3(u.ang), r3(u.aimPitch), r2(u.crouch), r2(u.vx), r2(u.vz), u.weapon | 0, u.reloading > 0 ? r2(1 - u.reloading / u.reloadTotal) : 0, r2(u.drawT || 0), u.target ? 1 : 0, r2(u.y || 0), r2(u.proneK || 0), r2(u.leanX || 0), r2(u.leanZ || 0)]); });
       if (b.length) relay({ t: 'bots', b });
     }
   }
