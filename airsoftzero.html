@@ -1948,6 +1948,7 @@ function loadMap(id, field) {
   field = FIELDS[field] ? field : (FIELDS[settings.field] ? settings.field : 'large');
   const F = FIELDS[field];
   curMap = id; curField = field; HX = F.hx; HZ = F.hz; ROUND_TIME = F.time;
+  if (typeof clearInsertion === 'function' && units) clearInsertion();
   TOWER.exitZ = null; boxes.length = 0; landmarks.length = 0; flags.length = 0; ladders.length = 0; lamps.length = 0; doors.length = 0; stairs.length = 0;
   MAPS[id].layout();
   const look = MAPS[id].look || id;
@@ -3366,8 +3367,8 @@ const puffTex = softSprite();
 const puffs = [];
 for (let i = 0; i < 90; i++) { const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, transparent: true, depthWrite: false, color: 0xffffff })); m.visible = false; scene.add(m); puffs.push({ m, t: 0, life: .5, s: 1, vy: 0 }); }
 let puffI = 0;
-function puff(x, y, z, color, size, life) {
-  const p = puffs[puffI++ % puffs.length]; p.t = p.life = life || .5; p.s = size || .12; p.vy = rand(.1, .4);
+function puff(x, y, z, color, size, life, vx, vz) {
+  const p = puffs[puffI++ % puffs.length]; p.t = p.life = life || .5; p.s = size || .12; p.vy = rand(.1, .4); p.vx = vx || 0; p.vz = vz || 0;
   p.m.position.set(x, y, z); p.m.material.color.setHex(color); p.m.material.rotation = Math.random() * TAU; p.m.visible = true;
 }
 
@@ -3398,11 +3399,17 @@ function initAudio() {
 }
 function outNode(vol, pan, dist) {
   if (!isFinite(vol)) vol = 0; if (!isFinite(pan)) pan = 0; if (!isFinite(dist)) dist = 0;
+  // the sound that was just placed with spatial(): play it from its spot in the world
+  const S = LAST_SPATIAL && LAST_SPATIAL.pan === pan && LAST_SPATIAL.d === dist ? LAST_SPATIAL : null; LAST_SPATIAL = null;
   const g = AC.createGain(); g.gain.value = vol;
-  const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.max(900, 18000 / (1 + dist * .09));
+  const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = S && S.occ ? Math.max(500, 1400 / (1 + dist * .03)) : Math.max(900, 18000 / (1 + dist * .09));
   g.connect(lp);
   let tail = lp;
-  if (AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); lp.connect(p); tail = p; }
+  if (S && AC.createPanner && dist > .3) {
+    const p = AC.createPanner(); p.panningModel = dist < 60 ? 'HRTF' : 'equalpower'; p.distanceModel = 'linear'; p.rolloffFactor = 0; p.refDistance = 1; p.maxDistance = 10000;
+    if (p.positionX) { p.positionX.value = S.x; p.positionY.value = S.y; p.positionZ.value = S.z; } else p.setPosition(S.x, S.y, S.z);
+    lp.connect(p); tail = p;
+  } else if (AC.createStereoPanner) { const p = AC.createStereoPanner(); p.pan.value = clamp(pan, -1, 1); lp.connect(p); tail = p; }
   tail.connect(master);
   const s = AC.createGain(); s.gain.value = .12 + Math.min(.5, dist * .012); tail.connect(s); s.connect(verbSend);
   return g;
@@ -3423,10 +3430,23 @@ function osc(dest, t, type, f0, f1, a, dur, vol) {
   const g = AC.createGain(); g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + a); g.gain.exponentialRampToValueAtTime(.0008, t + a + dur);
   o.connect(g); g.connect(dest); o.start(t); o.stop(t + a + dur + .05);
 }
-function spatial(x, z) {
-  const dx = x - camera.position.x, dz = z - camera.position.z, d = Math.hypot(dx, dz);
+// 3D sound: where a sound comes from (for the HRTF panner), how loud it is at this distance, and whether something solid
+// is between you and it (then it comes through muffled)
+let LAST_SPATIAL = null;
+function spatial(x, z, y) {
+  const c = camera.position, sy = y !== undefined ? y : (NL > 1 ? floorAt(x, z, c.y + 1) + 1.2 : 1.2);
+  const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), d3 = Math.hypot(dx, sy - c.y, dz);
   const yaw = camera.rotation.y, rx = Math.cos(yaw), rz = -Math.sin(yaw);
-  return { vol: 1 / (1 + d / 6), pan: d > .1 ? (dx * rx + dz * rz) / d * .85 : 0, d };
+  const occ = d3 > 1.5 && d3 < 90 && segBlocked(c.x, c.y, c.z, x, sy, z);
+  const s = { vol: (1 / (1 + d3 / 6)) * (occ ? .6 : 1) * (Math.abs(sy - c.y) > 2.5 ? .7 : 1), pan: d > .1 ? (dx * rx + dz * rz) / d * .85 : 0, d: d3, x, y: sy, z, occ };
+  LAST_SPATIAL = s; return s;
+}
+// your ears follow your head
+function updateListener() {
+  if (!AC || !AC.listener) return;
+  const L = AC.listener, p = camera.position, f = new V3(0, 0, -1).applyQuaternion(camera.quaternion), u = new V3(0, 1, 0).applyQuaternion(camera.quaternion), t = AC.currentTime;
+  if (L.positionX) { L.positionX.setTargetAtTime(p.x, t, .01); L.positionY.setTargetAtTime(p.y, t, .01); L.positionZ.setTargetAtTime(p.z, t, .01); L.forwardX.setTargetAtTime(f.x, t, .01); L.forwardY.setTargetAtTime(f.y, t, .01); L.forwardZ.setTargetAtTime(f.z, t, .01); L.upX.setTargetAtTime(u.x, t, .01); L.upY.setTargetAtTime(u.y, t, .01); L.upZ.setTargetAtTime(u.z, t, .01); }
+  else { L.setPosition(p.x, p.y, p.z); L.setOrientation(f.x, f.y, f.z, u.x, u.y, u.z); }
 }
 function sndShot(x, z, mine, kind) {
   if (!AC) return;
@@ -3500,7 +3520,103 @@ function voice(u, text) {
 /* ================= viewmodel ================= */
 let vm = null;
 const vms = [null, null];
-function drawReticle(alpha) {
+// ---- scope info: what's under the crosshair, how far, where the BB will land ----
+const SCOPE_ZERO = 25;
+function scopeInfo() {
+  camera.updateMatrixWorld();
+  const o = camera.position, f = new V3(); camera.getWorldDirection(f);
+  const MAX = 250, ex = o.x + f.x * MAX, ey = o.y + f.y * MAX, ez = o.z + f.z * MAX;
+  let t = 1, kind = null;
+  for (const b of boxesNear(o.x, o.z, ex, ez)) { if (b.soft) continue; const q = segBox(o.x, o.y, o.z, ex, ey, ez, b); if (q >= 0 && q < t) { t = q; kind = b.kind; } }
+  if (f.y < 0) { const q = (o.y - (NL > 1 ? floorAt(o.x, o.z, o.y) : 0)) / (-f.y * MAX); if (q < t) { t = q; kind = 'ground'; } }
+  // people: same body capsules as BB hits (you excluded)
+  const was = player.alive; player.alive = false;
+  const hu = hitUnitTest({ team: -1, nm: -1, owner: player }, o.x, o.y, o.z, ex, ey, ez);
+  player.alive = was;
+  let who = null; if (hu && hu.t < t) { t = hu.t; who = hu.u; }
+  const D = t < 1 ? t * MAX : null;
+  const info = { D, who, kind };
+  if (D) {
+    // same geometry as the shot: the muzzle sits just under the eye and is aimed at the point 25 m down the line of
+    // sight; the hop-up lift and drop (for the current hop setting) come from the trajectory table
+    const hs = hopSpec(), key = gun.key + '/' + (hopOf() || 0), tab = TABLES[key] || (TABLES[key] = buildTable(hs)), at = tab.at(Math.min(D, 99));
+    const down = gun.side ? .04 : .06;
+    info.yRel = -down * (1 - (D - .5) / (SCOPE_ZERO - .5)) + at.drop;   // + above the crosshair, - below
+    const rx = Math.cos(pl.yaw), rz = -Math.sin(pl.yaw), cw = wind.x * rx + wind.z * rz;
+    info.drift = cw * Math.max(0, at.t - D / gun.v0) * .9;          // sideways push of the wind over the flight
+    info.cw = cw; info.tof = at.t;
+  }
+  info.sol = shotSolution(info);
+  return info;
+}
+// closest point on segment A-B to P, and the distance
+function ptSeg(px, py, pz, ax, ay, az, bx, by, bz) {
+  const dx = bx - ax, dy = by - ay, dz = bz - az, L = dx * dx + dy * dy + dz * dz || 1e-9;
+  const t = clamp(((px - ax) * dx + (py - ay) * dy + (pz - az) * dz) / L, 0, 1), cx = ax + dx * t, cy = ay + dy * t, cz = az + dz * t;
+  return { d: Math.hypot(px - cx, py - cy, pz - cz), cx, cy, cz };
+}
+// the shot you'd take right now at the enemy nearest your crosshair: where the BB lands at their range (drop, hop,
+// wind), where they'll be when it gets there (their movement), how far that is from their body, and what's in the way
+function shotSolution(info) {
+  const o = camera.position, f = new V3(); camera.getWorldDirection(f);
+  const rx = Math.cos(pl.yaw), rz = -Math.sin(pl.yaw), up = new V3().crossVectors(new V3(rx, 0, rz), f).normalize();
+  const half = Math.atan(Math.tan(camera.fov * Math.PI / 360) / Math.max(1, pl.zoom || 1)) * 1.1;
+  let best = null, ba = half;
+  for (const e of units) {
+    if (!e.alive || e.team === myTeam || e.isPlayer) continue;
+    const cy = (e.y || 0) + height(e) * .6, dx = e.x - o.x, dy = cy - o.y, dz = e.z - o.z, d = Math.hypot(dx, dy, dz);
+    if (d > 250 || d < 1) continue;
+    const a = Math.acos(clamp((dx * f.x + dy * f.y + dz * f.z) / d, -1, 1));
+    if (a < ba) { ba = a; best = e; }
+  }
+  if (!best) return null;
+  const e = best, ey = e.y || 0;
+  const Dp = (e.x - o.x) * f.x + ((ey + height(e) * .6) - o.y) * f.y + (e.z - o.z) * f.z;
+  if (Dp < 1) return null;
+  const hs = hopSpec();
+  // fly 24 BBs exactly the way the gun would launch them right now (muzzle under the eye aimed at the 25 m point, your
+  // current spread, the BB-to-BB scatter in speed, drag, hop and spin, and the wind) and see how many hit them
+  const hipUp = new V3().crossVectors(new V3().crossVectors(f, UP).normalize(), f).normalize(), rt = new V3().crossVectors(f, UP).normalize();
+  const down = gun.side ? .04 : .06, mo = o.clone().addScaledVector(f, .5).addScaledVector(hipUp, -down);
+  const aim = o.clone().addScaledVector(f, 25).sub(mo).normalize();
+  const spread = gun.ads * (1 + (1 - pl.stamina) * .6) + Math.hypot(player.vx, player.vz) * .003 * .4;
+  const N = 24, sb = {}; let hits = 0, mx = 0, my = 0, mz = 0, mn = 0, tSum = 0;
+  const lx0 = e.x, lz0 = e.z, h = height(e), pk = e.proneK || 0, lnx = e.leanX || 0, lnz = e.leanZ || 0;
+  const capsAt = (lx, lz) => pk > .5
+    ? [[.26, lx + Math.cos(e.ang) * .35, ey + .2, lz + Math.sin(e.ang) * .35, lx - Math.cos(e.ang) * 1.25, ey + .17, lz - Math.sin(e.ang) * 1.25], [.16, lx + Math.cos(e.ang) * .62, ey + .3, lz + Math.sin(e.ang) * .62, lx + Math.cos(e.ang) * .62, ey + .3, lz + Math.sin(e.ang) * .62]]
+    : [[.2, lx, ey + .08, lz, lx, ey + h * .5, lz], [.29, lx + lnx * .2, ey + h * .5, lz + lnz * .2, lx + lnx * .8, ey + h - .3, lz + lnz * .8], [.15, lx + lnx, ey + h - .14, lz + lnz, lx + lnx, ey + h - .12, lz + lnz]];
+  for (let n = 0; n < N; n++) {
+    const a = Math.random() * TAU, rr = Math.sqrt(Math.random()) * spread;
+    const d = aim.clone().addScaledVector(rt, Math.cos(a) * rr).addScaledVector(hipUp, Math.sin(a) * rr).normalize(), v = hs.v0 * rand(.985, 1.015);
+    Object.assign(sb, { x: mo.x, y: mo.y, z: mo.z, vx: d.x * v, vy: d.y * v, vz: d.z * v, k: hs.k * rand(.98, 1.02), hop: GRAV * hs.hopR * rand(.96, 1.04) / hs.v0, spin: 1, side: gauss() * .035 });
+    let t = 0, px = sb.x, py = sb.y, pz = sb.z; const st = 1 / 240;
+    while (t < 2.5) {
+      bbAccel(sb, wind.x, wind.z); sb.vx += _acc.x * st; sb.vy += _acc.y * st; sb.vz += _acc.z * st;
+      px = sb.x; py = sb.y; pz = sb.z; sb.x += sb.vx * st; sb.y += sb.vy * st; sb.z += sb.vz * st; sb.spin *= Math.exp(-st / SPIN_TAU); t += st;
+      if ((sb.x - o.x) * f.x + (sb.y - o.y) * f.y + (sb.z - o.z) * f.z >= Dp || sb.y < ey - .5) break;
+    }
+    // where they'll be when this BB gets there
+    const lx = lx0 + (e.vx || 0) * t, lz = lz0 + (e.vz || 0) * t;
+    let hit = false; for (const c of capsAt(lx, lz)) { const r = ptSeg(sb.x, sb.y, sb.z, c[1], c[2], c[3], c[4], c[5], c[6]); if (r.d <= c[0]) { hit = true; break; } }
+    if (hit) hits++;
+    mx += sb.x; my += sb.y; mz += sb.z; mn++; tSum += t;
+  }
+  const P = new V3(mx / mn, my / mn, mz / mn), tof = tSum / mn, lx = lx0 + (e.vx || 0) * tof, lz = lz0 + (e.vz || 0) * tof;
+  let miss = 1e9, near = null;
+  for (const c of capsAt(lx, lz)) { const r = ptSeg(P.x, P.y, P.z, c[1], c[2], c[3], c[4], c[5], c[6]); if (r.d - c[0] < miss) { miss = r.d - c[0]; near = r; } }
+  const ox = P.x - near.cx, oy = P.y - near.cy, oz = P.z - near.cz, offR = ox * rx + oz * rz, offU = ox * up.x + oy * up.y + oz * up.z;
+  const chance = hits / N;
+  const cw2 = wind.x * rx + wind.z * rz, drift = cw2 * Math.max(0, tof - Dp / gun.v0) * .9;
+  const at = { t: tof };
+  // obstructions on the way: solid cover, foliage that may deflect it, smoke hiding them
+  const blocked = segBlocked(o.x, o.y, o.z, P.x, P.y, P.z) && segBlocked(o.x, o.y, o.z, lx, ey + h * .6, lz) ;
+  let leaves = false; for (const b of boxesNear(o.x, o.z, P.x, P.z)) if (b.soft && segBox(o.x, o.y, o.z, P.x, P.y, P.z, b) >= 0) { leaves = true; break; }
+  const smoke = GREN.smokes.length && smokeBlocks(o.x, o.y, o.z, lx, ey + h * .6, lz);
+  const moving = Math.hypot(e.vx || 0, e.vz || 0) > .6;
+  return { e, D: Dp, miss: Math.max(0, miss), offR, offU, blocked, leaves, smoke, moving, lead: Math.hypot((e.vx || 0) * at.t, (e.vz || 0) * at.t), drift, chance, P, hit: !blocked && (miss <= 0 || chance >= .5),
+    status: blocked ? 'blocked' : chance >= .6 ? 'on' : chance >= .2 || miss < .3 ? 'close' : 'off' };
+}
+function drawReticle(alpha, info) {
   const c = vm.retCanvas || (vm.retCanvas = mkCanvas(512, 512)), x = c.getContext('2d'), R = 256;
   x.clearRect(0, 0, 512, 512);
   if (vm.model.reticleStyle === 'dot') {
@@ -3523,6 +3639,58 @@ function drawReticle(alpha) {
       if (m <= 5) { x.beginPath(); x.arc(R + d, R, rr, 0, TAU); x.arc(R - d, R, rr, 0, TAU); x.fill(); }
     }
     x.fillStyle = '#ff2a10'; x.beginPath(); x.arc(R, R, 2.2, 0, TAU); x.fill();
+    x.restore();
+  }
+  if (info) {
+    const pxRad = R / Math.tan(alpha);
+    x.save(); x.beginPath(); x.arc(R, R, R - 2, 0, TAU); x.clip();
+    x.font = 'bold 23px ui-monospace,monospace'; x.textBaseline = 'middle';
+    const tag = (txt, px, py, col, al) => { x.textAlign = al || 'left'; x.lineWidth = 4; x.strokeStyle = 'rgba(0,0,0,.75)'; x.strokeText(txt, px, py); x.fillStyle = col; x.fillText(txt, px, py); };
+    if (info.D) {
+      // where the BB will land: an orange diamond, offset for drop and wind
+      const dy = -(info.yRel / info.D) * pxRad, dx = (info.drift / info.D) * pxRad;
+      const px = clamp(R + dx, 20, 492), py = clamp(R + dy, 20, 492);
+      x.strokeStyle = 'rgba(0,0,0,.7)'; x.lineWidth = 4; x.beginPath(); x.moveTo(px, py - 9); x.lineTo(px + 9, py); x.lineTo(px, py + 9); x.lineTo(px - 9, py); x.closePath(); x.stroke();
+      x.strokeStyle = '#ff9a2a'; x.lineWidth = 2; x.stroke();
+      tag(`RNG ${info.D < 10 ? info.D.toFixed(1) : Math.round(info.D)} m`, R + 26, R - 160, '#e8f4ff');
+      const hold = -info.yRel;
+      tag(Math.abs(hold) > 3 ? 'BEYOND BB RANGE' : Math.abs(hold) < .03 ? 'HOLD  on' : `HOLD ${hold > 0 ? '▲' : '▼'} ${Math.abs(hold).toFixed(2)} m`, R + 26, R - 131, Math.abs(hold) > 3 ? '#ff7a6a' : '#ffcf8a');
+      if (Math.abs(info.drift) > .02) tag(`WIND ${info.drift > 0 ? '→' : '←'} ${Math.abs(info.drift).toFixed(2)} m`, R + 26, R - 102, '#a8d8ff');
+      tag(`FLIGHT ${info.tof.toFixed(2)} s`, R + 26, R - 73, 'rgba(232,244,255,.7)');
+    } else tag('RNG  --', R + 26, R - 160, '#e8f4ff');
+    const S = info.sol;
+    if (S) {
+      // green when the shot lands on them; otherwise red when far off, warming through yellow toward green as you close in
+      const near = clamp(1 - S.miss / 1.2, 0, 1), score = Math.max(near * .85, S.chance * .95);
+      const col = S.blocked ? '#9aa3ab' : S.hit ? 'hsl(130,80%,58%)' : `hsl(${Math.round(score * 100)},90%,${55 + score * 5}%)`;
+      // brackets round them where they are in the scope
+      const e = S.e, c = new V3(e.x, (e.y || 0) + height(e) * .5, e.z); camera.worldToLocal(c);
+      if (c.z < -.5) {
+        const k = R / Math.tan(alpha) / -c.z, bx = R + c.x * k, by = R - c.y * k, hh = Math.max(14, height(e) * .55 * k), hw = Math.max(10, hh * .45);
+        x.strokeStyle = 'rgba(0,0,0,.6)'; x.lineWidth = 5;
+        const corners = () => { x.beginPath(); for (const [sx, sy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const cx = bx + sx * hw, cy = by + sy * hh; x.moveTo(cx, cy - sy * hh * .3); x.lineTo(cx, cy); x.lineTo(cx - sx * hw * .45, cy); } };
+        corners(); x.stroke(); x.strokeStyle = col; x.lineWidth = 2.5; corners(); x.stroke();
+      }
+      // where the BB lands at their distance
+      const lp = S.P.clone(); camera.worldToLocal(lp);
+      if (lp.z < -.5) { const k2 = R / Math.tan(alpha) / -lp.z, lpx = R + lp.x * k2, lpy = R - lp.y * k2; x.fillStyle = 'rgba(0,0,0,.6)'; x.beginPath(); x.arc(lpx, lpy, 6, 0, TAU); x.fill(); x.fillStyle = col; x.beginPath(); x.arc(lpx, lpy, 4, 0, TAU); x.fill(); }
+      const dir = (v, a, b) => Math.abs(v) < .05 ? '' : v > 0 ? a : b;
+      const howFar = S.miss < 1 ? `${Math.round(S.miss * 100)} cm` : `${S.miss.toFixed(1)} m`;
+      const way = [dir(S.offU, 'high', 'low'), dir(S.offR, 'right', 'left')].filter(Boolean).join(' · ');
+      const pc = `${Math.round(S.chance * 100)}%`;
+      const verdict = S.blocked ? 'BLOCKED · cover in the way' : S.hit ? `HIT · ${pc}` : `MISS · ${howFar}${way ? ' ' + way : ''}${S.chance > 0 ? ' · ' + pc : ''}`;
+      x.font = 'bold 26px ui-monospace,monospace'; tag(verdict, R, R + 120, col, 'center'); x.font = 'bold 20px ui-monospace,monospace';
+      const notes = [];
+      if (S.leaves && !S.blocked) notes.push('foliage may deflect');
+      if (S.smoke) notes.push('in smoke');
+      if (S.moving) notes.push(`leading ${S.lead.toFixed(1)} m`);
+      if (Math.abs(S.drift) > .05) notes.push(`wind ${S.drift > 0 ? '→' : '←'} ${Math.abs(S.drift).toFixed(2)} m`);
+      if (notes.length) tag(notes.join(' · '), R, R + 148, 'rgba(232,240,248,.85)', 'center');
+      tag(`ENEMY · ${e.name} · ${Math.round(S.D)} m`, R, R - 196, '#ff5a4a', 'center');
+    } else if (info.who) tag(info.who.team === myTeam ? `FRIENDLY · ${info.who.name}` : `ENEMY · ${info.who.name}`, R, R + 150, info.who.team === myTeam ? '#6fb6ff' : '#ff5a4a', 'center');
+    // breath left for holding steady (Shift)
+    const bw = 120, by = R + 178; x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(R - bw / 2 - 2, by - 5, bw + 4, 10);
+    x.fillStyle = pl.gasp > 0 ? '#ff5a4a' : pl.holding ? '#9fe08a' : '#cfd8e0'; x.fillRect(R - bw / 2, by - 3, bw * clamp(pl.breath, 0, 1), 6);
     x.restore();
   }
   if (!vm.retTex) { vm.retTex = new THREE.CanvasTexture(c); vm.model.reticle.material.map = vm.retTex; vm.model.reticle.material.needsUpdate = true; }
@@ -3732,6 +3900,7 @@ function equip(i) {
   if (pl.proneK > 0 || pl.ladder) return;
   if (i === slot || !player || !player.alive || !playing() || pl.swapT > 0) return;
   saveSlot(); pl.reloading = 0; motorOn(false); loadSlot(i);
+  sfxCloth(.18); setTimeout(() => sfxClick(gun.side ? 2300 : 1700, .3), 140);   // holster / sling, then the draw
   pl.swapT = .45; pl.ads = 0; sndClick(1500, .3); updateAmmo();
 }
 function setupMatch() {
@@ -3766,6 +3935,480 @@ function setupMatch() {
   const wa = Math.random() * TAU, ws = rand(.6, 2.6) * (curMap === 'woods' ? .6 : 1); wind.bx = Math.cos(wa) * ws; wind.bz = Math.sin(wa) * ws;
   buildRoster(); startRound();
 }
+/* ================= insertion: helicopter, truck, or ropes and windows ================= */
+// Outdoors each team arrives by helicopter (jump from the door and roll) or truck (hop off the tailgate). Indoors each
+// team rappels down its side of the building: the first two on the ropes smash a window each with their stocks and swing
+// in, the rest follow. No countdown; the round is live from the start. Every client builds the same thing from the seed.
+const INS = { vehs: [], ropes: [], panes: [], shards: [] };
+const INS_MAT = {};
+function insMats() {
+  if (INS_MAT.body) return INS_MAT;
+  const m = (color, rough, metal, extra) => new THREE.MeshStandardMaterial(Object.assign({ color, roughness: rough, metalness: metal || 0 }, extra || {}));
+  // matte black paint with faint panel lines and rivet rows
+  const pc = mkCanvas(256, 256), px = pc.getContext('2d');
+  px.fillStyle = '#16171a'; px.fillRect(0, 0, 256, 256);
+  px.strokeStyle = 'rgba(0,0,0,.85)'; px.lineWidth = 2;
+  for (let i = 0; i <= 256; i += 64) { px.beginPath(); px.moveTo(i, 0); px.lineTo(i, 256); px.stroke(); }
+  for (let j = 0; j <= 256; j += 85) { px.beginPath(); px.moveTo(0, j); px.lineTo(256, j); px.stroke(); }
+  px.fillStyle = 'rgba(70,72,78,.5)'; for (let i = 0; i <= 256; i += 64) for (let j = 4; j < 256; j += 9) px.fillRect(i + 4, j, 1.5, 1.5);
+  for (let k = 0; k < 900; k++) { px.fillStyle = `rgba(${Math.random() < .5 ? '255,255,255' : '0,0,0'},${Math.random() * .04})`; px.fillRect(Math.random() * 256, Math.random() * 256, 3, 3); }
+  const pt = new THREE.CanvasTexture(pc); pt.wrapS = pt.wrapT = THREE.RepeatWrapping; pt.repeat.set(2, 1);
+  const wc = mkCanvas(64, 64), wx = wc.getContext('2d'); wx.fillStyle = '#6b4a2c'; wx.fillRect(0, 0, 64, 64); for (let i = 0; i < 40; i++) { wx.fillStyle = `rgba(30,18,8,${Math.random() * .3})`; wx.fillRect(0, Math.random() * 64, 64, 1); }
+  const wt = new THREE.CanvasTexture(wc);
+  Object.assign(INS_MAT, {
+    body: m(0x2c2c2e, .62, .15, { map: pt }), dark: m(0x0c0c0d, .75, .2), trim: m(0x232427, .5, .5), glass: m(0x0d1418, .25, .3, { transparent: true, opacity: .82 }),
+    rotor: m(0x0e0e0f, .6, .3), tire: m(0x111111, .95), rim: m(0x2a2b2d, .45, .6), canvas: m(0x1f201d, .95), steel: m(0x4e5256, .35, .8), seat: m(0x26282a, .9),
+    wood: m(0xffffff, .85, 0, { map: wt }), red: m(0xff2a1a, .4, 0, { emissive: 0xff2010, emissiveIntensity: 1.2 }), green: m(0x22ff55, .4, 0, { emissive: 0x18ff40, emissiveIntensity: 1.2 }),
+    lamp: m(0xfff4d8, .2, 0, { emissive: 0xfff0c8, emissiveIntensity: 1.5 }), tail: m(0xb01010, .3, 0, { emissive: 0x700808, emissiveIntensity: .8 }), olive: m(0x2a2d22, .8),
+    pane: new THREE.MeshStandardMaterial({ color: 0xbfd6e0, roughness: .05, metalness: .1, transparent: true, opacity: .28, side: THREE.DoubleSide }), shard: new THREE.MeshStandardMaterial({ color: 0xd8ecf4, roughness: .05, transparent: true, opacity: .6, side: THREE.DoubleSide }),
+    rope: new THREE.LineBasicMaterial({ color: 0x2a2620 }), skin: m(0x7a5a44, .8)
+  });
+  return INS_MAT;
+}
+function heliMesh() {
+  const M = insMats(), g = new THREE.Group();
+  const add = (geo, mat, x, y, z, parent, rx, ry, rz) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); if (rx || ry || rz) o.rotation.set(rx || 0, ry || 0, rz || 0); o.castShadow = true; (parent || g).add(o); return o; };
+  const B = (w, h, d, mat, x, y, z, p, rx, ry, rz) => add(new THREE.BoxGeometry(w, h, d), mat, x, y, z, p, rx, ry, rz);
+  const C = (r1, r2, h, mat, x, y, z, p, rx, ry, rz, seg) => add(new THREE.CylinderGeometry(r1, r2, h, seg || 14), mat, x, y, z, p, rx, ry, rz);
+  // side profile of the body (x forward, y up), extruded across, bevelled: belly, cabin, the nose and the cockpit hump
+  const prof = (pts, depth, z, mat, bev) => { const s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]); s.closePath(); const geo = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bev || .08, bevelSize: bev || .08, bevelSegments: 3, curveSegments: 8 }); geo.translate(0, 0, -depth / 2); return add(geo, mat, 0, 0, z); };
+  // belly pan under the cabin floor, running forward into the nose
+  prof([[-1.7, -.35], [2.2, -.35], [3.2, -.05], [3.6, .45], [2.4, .45], [-1.7, .0]], 1.9, 0, M.body);
+  // cockpit: nose cone and roof, with the windows set in
+  prof([[1.45, .0], [2.4, .0], [3.55, .45], [3.4, .95], [2.7, 1.55], [1.45, 1.75]], 1.86, 0, M.body, .1);
+  B(.1, 1.75, 1.9, M.body, 1.45, .88, 0);                                          // cockpit back wall / door post
+  for (const z of [-1, 1]) { B(1.1, .55, .04, M.glass, 2.2, 1.05, z * .97); B(.45, .4, .04, M.glass, 3.0, .55, z * .9, null, 0, 0, -.5); }   // side and chin windows
+  B(.05, .62, .82, M.glass, 3.14, 1.18, .45, null, 0, -.15, -.72); B(.05, .62, .82, M.glass, 3.14, 1.18, -.45, null, 0, .15, -.72);         // split windscreen
+  B(.06, .64, .06, M.trim, 3.15, 1.18, 0, null, 0, 0, -.72);
+  B(.5, .22, 1.5, M.dark, 2.65, .72, 0, null, 0, 0, -.3);                          // instrument panel and glareshield
+  for (const z of [-.45, .45]) {
+    B(.5, .1, .5, M.seat, 2.05, .38, z); B(.1, .7, .5, M.seat, 1.78, .7, z);       // pilot seats
+    add(new THREE.SphereGeometry(.13, 10, 8), M.dark, 2.08, 1.18, z); B(.32, .45, .36, M.olive, 2.02, .78, z);   // pilots (helmets, flight suits)
+  }
+  // cabin: floor, roof, rear wall; the sliding doors pushed back along the rear panels, door frames
+  B(3.2, .12, 1.98, M.dark, 0, 0, 0);
+  prof([[-1.75, 1.55], [1.5, 1.55], [1.5, 1.8], [-1.75, 1.75]], 1.96, 0, M.body, .06);
+  B(.12, 1.6, 1.98, M.body, -1.68, .8, 0);
+  for (const z of [-1, 1]) {
+    B(.12, 1.6, .1, M.trim, 1.4, .8, z * .99); B(.12, 1.6, .1, M.trim, -1.25, .8, z * .99); B(2.7, .06, .1, M.trim, .07, 1.55, z * .99); B(2.7, .06, .1, M.trim, .07, .04, z * 1.0);
+    B(1.05, 1.45, .05, M.body, -1.25, .8, z * 1.06); B(.42, .32, .04, M.glass, -1.25, 1.05, z * 1.09);   // slid-back door with its window
+    B(1.1, .05, .07, M.steel, -1.2, 1.56, z * 1.08);                                                       // door rail
+    B(.35, .05, .2, M.steel, .2, -.42, z * .9); C(.025, .025, .38, M.steel, .2, -.25, z * .9);            // boarding step
+  }
+  B(.45, .35, 1.8, M.seat, -1.38, .25, 0); B(.1, .55, 1.8, M.seat, -1.55, .7, 0);   // troop bench on the rear wall
+  // engines: two nacelles on the roof with intakes and exhausts; the gearbox fairing
+  prof([[-1.6, 1.8], [1.3, 1.8], [1.0, 2.25], [-1.3, 2.3]], 1.4, 0, M.body, .08);
+  for (const z of [-.55, .55]) {
+    C(.26, .3, 1.6, M.body, .1, 2.2, z, null, 0, 0, Math.PI / 2); C(.24, .24, .06, M.dark, .92, 2.2, z, null, 0, 0, Math.PI / 2);   // nacelle and intake
+    C(.16, .2, .45, M.dark, -.95, 2.25, z * 1.35, null, 0, z > 0 ? -.6 : .6, Math.PI / 2); C(.14, .14, .04, M.trim, -1.15, 2.26, z * 1.55, null, 0, z > 0 ? -.6 : .6, Math.PI / 2);   // exhaust
+  }
+  // tail boom: tapering, with the drive shaft cover and an antenna
+  const boom = C(.22, .55, 5.6, M.body, -4.4, 1.3, 0, null, 0, 0, Math.PI / 2, 16); boom.scale.z = .85;
+  B(5.2, .1, .22, M.trim, -4.4, 1.62, 0);
+  C(.012, .012, .7, M.steel, -3.2, 1.9, 0, null, 0, 0, -.5);
+  // tail pylon, stabilator, the canted tail rotor and a tail wheel
+  prof([[-6.6, 1.2], [-7.3, 1.2], [-7.75, 3.0], [-7.35, 3.05]], .2, 0, M.body, .05);
+  B(1.0, .07, 2.6, M.body, -6.9, 1.4, 0, null, 0, 0, .02);
+  C(.1, .1, 1.1, M.steel, -6.8, .7, 0, null, .15); C(.17, .17, .1, M.tire, -6.8, .17, 0, null, Math.PI / 2);
+  const tr = new THREE.Group(); tr.position.set(-7.55, 2.6, .22); tr.rotation.y = .3; g.add(tr);
+  C(.08, .08, .2, M.steel, 0, 0, 0, tr, Math.PI / 2);
+  for (let i = 0; i < 4; i++) B(.07, 1.45, .14, M.rotor, 0, 0, .05, tr, 0, 0, i * Math.PI / 4);
+  // main landing gear: struts and wheels under the cockpit
+  for (const z of [-.85, .85]) { C(.05, .05, .75, M.steel, 1.8, -.55, z, null, z > 0 ? -.3 : .3); C(.06, .05, .55, M.steel, 1.4, -.5, z * .8, null, 0, 0, .9); C(.3, .3, .2, M.tire, 1.8, -.88, z * 1.05, null, Math.PI / 2); C(.16, .16, .22, M.rim, 1.8, -.88, z * 1.05, null, Math.PI / 2); }
+  // rotor: mast, swashplate, hub with blade grips, four drooping blades with tip caps
+  const mast = new THREE.Group(); mast.position.set(0, 2.6, 0); g.add(mast);
+  const hub = new THREE.Group(); mast.add(hub);
+  const disc = new THREE.Mesh(new THREE.CircleGeometry(8.0, 48), new THREE.MeshBasicMaterial({ color: 0x0a0a0a, transparent: true, opacity: .16, depthWrite: false, side: THREE.DoubleSide })); disc.rotation.x = -Math.PI / 2; disc.position.y = .14; mast.add(disc);
+  C(.12, .14, .4, M.steel, 0, -.15, 0, hub); C(.32, .32, .08, M.trim, 0, -.05, 0, hub); C(.22, .26, .18, M.dark, 0, .1, 0, hub);
+  for (let i = 0; i < 4; i++) {
+    const arm = new THREE.Group(); arm.rotation.y = i * Math.PI / 2; hub.add(arm);
+    B(.45, .1, .18, M.steel, .4, .12, 0, arm);
+    const geo = new THREE.BoxGeometry(7.2, .045, .48); geo.translate(4.2, 0, 0); const bl = add(geo, M.rotor, 0, .12, 0, arm); bl.rotation.z = .02;   // coned up a touch under load
+    B(.25, .05, .5, M.trim, 7.85, -.06, 0, arm);
+  }
+  // lights: searchlight under the nose, position lights, the anti-collision beacon on the tail
+  add(new THREE.SphereGeometry(.12, 10, 8), M.lamp, 2.6, -.35, 0);
+  add(new THREE.SphereGeometry(.05, 8, 6), M.red, .9, 1.62, -1.02); add(new THREE.SphereGeometry(.05, 8, 6), M.green, .9, 1.62, 1.02);
+  const beacon = add(new THREE.SphereGeometry(.08, 8, 6), M.red, -7.45, 3.08, 0);
+  C(.01, .01, .9, M.steel, 1.2, -.75, 0);                                            // whip antenna underneath
+  g.userData.hub = hub; g.userData.mast = mast; g.userData.tail = tr; g.userData.beacon = beacon;
+  return g;
+}
+function truckMesh() {
+  const M = insMats(), g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+  const add = (geo, mat, x, y, z, p, rx, ry, rz) => { const o = new THREE.Mesh(geo, mat); o.position.set(x, y, z); if (rx || ry || rz) o.rotation.set(rx || 0, ry || 0, rz || 0); o.castShadow = true; (p || body).add(o); return o; };
+  const B = (w, h, d, mat, x, y, z, p, rx, ry, rz) => add(new THREE.BoxGeometry(w, h, d), mat, x, y, z, p, rx, ry, rz);
+  const C = (r1, r2, h, mat, x, y, z, p, rx, ry, rz, seg) => add(new THREE.CylinderGeometry(r1, r2, h, seg || 14), mat, x, y, z, p, rx, ry, rz);
+  const prof = (pts, depth, mat, bev) => { const s = new THREE.Shape(); s.moveTo(pts[0][0], pts[0][1]); for (let i = 1; i < pts.length; i++) s.lineTo(pts[i][0], pts[i][1]); s.closePath(); const geo = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: true, bevelThickness: bev || .05, bevelSize: bev || .05, bevelSegments: 2 }); geo.translate(0, 0, -depth / 2); return add(geo, mat, 0, 0, 0); };
+  // chassis rails under everything
+  for (const z of [-.45, .45]) B(7.4, .2, .12, M.dark, -.2, .78, z);
+  // hood and cab, side profile
+  prof([[1.85, .85], [3.45, .85], [3.55, 1.05], [3.45, 1.55], [1.85, 1.65]], 2.1, M.body);
+  prof([[.55, .85], [1.85, .85], [1.85, 1.65], [1.75, 2.55], [.55, 2.6]], 2.3, M.body);
+  // grille with slats, headlights, bumper and tow hooks
+  B(.05, .55, 1.3, M.dark, 3.56, 1.22, 0); for (let i = 0; i < 7; i++) B(.06, .5, .04, M.trim, 3.58, 1.22, -.55 + i * .18);
+  for (const z of [-.78, .78]) { C(.13, .13, .08, M.trim, 3.55, 1.32, z, null, 0, 0, Math.PI / 2); C(.1, .1, .09, M.lamp, 3.57, 1.32, z, null, 0, 0, Math.PI / 2); }
+  B(.18, .22, 2.4, M.trim, 3.7, .82, 0); for (const z of [-.75, .75]) add(new THREE.TorusGeometry(.07, .022, 6, 10), M.steel, 3.82, .8, z, null, 0, Math.PI / 2);
+  // windscreen (split), side windows, door handles, mirrors, steps
+  for (const z of [-.5, .5]) B(.04, .6, .95, M.glass, 1.91, 2.12, z, null, 0, 0, .1);
+  B(.07, .64, .08, M.dark, 1.92, 2.12, 0); B(.07, .06, 2.1, M.dark, 1.93, 2.45, 0); B(.07, .06, 2.1, M.dark, 1.9, 1.8, 0);
+  for (const z of [-1, 1]) {
+    B(.7, .45, .04, M.glass, 1.15, 2.15, z * 1.17); B(.14, .04, .04, M.steel, .85, 1.65, z * 1.18);
+    C(.012, .012, .5, M.steel, 1.95, 2.05, z * 1.25, null, 0, 0, 0); B(.05, .28, .18, M.dark, 1.95, 2.35, z * 1.32);
+    B(.5, .06, .26, M.steel, 1.2, .62, z * 1.2); B(.5, .06, .26, M.steel, 1.2, .3, z * 1.2);
+    // fenders over the front wheels
+    B(1.25, .08, .5, M.body, 2.5, 1.1, z * 1.03);
+  }
+  // fuel tank, exhaust stack, spare tyre behind the cab
+  C(.28, .28, 1.0, M.body, .0, .95, 1.0, null, 0, 0, Math.PI / 2);
+  C(.07, .07, 1.9, M.trim, .45, 2.1, -1.05); C(.09, .07, .12, M.dark, .45, 3.08, -1.05);
+  C(.48, .48, .3, M.tire, .3, 2.0, 0, null, 0, 0, Math.PI / 2); C(.25, .25, .32, M.rim, .3, 2.0, 0, null, 0, 0, Math.PI / 2);
+  // cargo bed: floor, wooden side slats, benches inside, the canvas on its hoops with the rear flap rolled up
+  B(4.4, .14, 2.4, M.dark, -1.4, 1.02, 0);
+  for (const z of [-1, 1]) {
+    for (let k = 0; k < 3; k++) B(4.4, .13, .05, M.wood, -1.4, 1.2 + k * .17, z * 1.18);
+    for (let k = 0; k < 5; k++) B(.06, .55, .07, M.steel, -3.5 + k * 1.05, 1.36, z * 1.2);
+    B(3.8, .06, .34, M.wood, -1.5, 1.42, z * .95); for (let k = 0; k < 4; k++) B(.05, .36, .05, M.steel, -3.2 + k * 1.2, 1.24, z * .95);
+    // mud flaps, jerry cans, tail lights
+    B(.04, .4, .45, M.dark, -3.55, .6, z * .95);
+    B(.32, .45, .16, M.olive, -.25, 1.15, z * 1.26);
+    B(.04, .1, .16, M.tail, -3.63, .95, z * 1.05);
+  }
+  for (let i = 0; i < 4; i++) add(new THREE.TorusGeometry(1.2, .03, 6, 14, Math.PI), M.steel, -3.3 + i * 1.25, 1.55, 0, null, 0, Math.PI / 2);
+  const cv = add(new THREE.CylinderGeometry(1.22, 1.22, 4.1, 20, 1, true, 0, Math.PI), M.canvas, -1.45, 1.55, 0, null, 0, 0, Math.PI / 2); cv.material.side = THREE.DoubleSide;
+  C(.1, .1, 2.3, M.canvas, -3.45, 2.72, 0, null, Math.PI / 2);   // rolled rear flap
+  // tailgate dropped open on its chains
+  const gate = new THREE.Group(); gate.position.set(-3.62, 1.0, 0); body.add(gate);
+  B(.05, .55, 2.3, M.wood, -.02, -.28, 0, gate); gate.rotation.z = -1.35;
+  for (const z of [-1.05, 1.05]) C(.008, .008, .7, M.steel, -3.85, 1.2, z, null, 0, 0, .9);
+  C(.012, .012, 1.4, M.steel, .7, 3.25, .9);                    // antenna
+  // six wheels: tyre, rim, hub; they turn as it drives
+  const wheels = [];
+  for (const [x, z] of [[2.5, -1.1], [2.5, 1.1], [-1.0, -1.1], [-1.0, 1.1], [-2.3, -1.1], [-2.3, 1.1]]) {
+    const w = new THREE.Group(); w.position.set(x, .5, z); w.rotation.x = Math.PI / 2; g.add(w);
+    const t = new THREE.Mesh(new THREE.CylinderGeometry(.5, .5, .36, 20), M.tire); t.castShadow = true; w.add(t);
+    for (let k = 0; k < 10; k++) { const lug = new THREE.Mesh(new THREE.BoxGeometry(.1, .37, .06), M.tire); const a = k / 10 * TAU; lug.position.set(Math.cos(a) * .5, 0, Math.sin(a) * .5); lug.rotation.y = -a; w.add(lug); }
+    const r = new THREE.Mesh(new THREE.CylinderGeometry(.27, .27, .38, 14), M.rim); w.add(r);
+    const h = new THREE.Mesh(new THREE.CylinderGeometry(.09, .09, .42, 8), M.steel); w.add(h);
+    wheels.push(w);
+  }
+  g.userData.body = body; g.userData.wheels = wheels;
+  return g;
+}
+function insWorld(v, lx, ly, lz, out) { const c = Math.cos(v.yaw), s = Math.sin(v.yaw); return out.set(v.pos.x + lx * c - lz * s, v.pos.y + ly, v.pos.z + lx * s + lz * c); }
+function clearInsertion() {
+  for (const v of INS.vehs) scene.remove(v.mesh); for (const r of INS.ropes) scene.remove(r.line); for (const p of INS.panes) scene.remove(p.mesh); for (const s of INS.shards) scene.remove(s.m);
+  INS.vehs.length = 0; INS.ropes.length = 0; INS.panes.length = 0; INS.shards.length = 0;
+  if (units) for (const u of units) { u.ins = null; u.insRoll = 0; }
+  if (typeof pl !== 'undefined' && pl) { pl.insFx = null; }
+}
+const bez3 = (a, b, c, d, t, out) => { const u = 1 - t; return out.set(u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x, u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y, u * u * u * a.z + 3 * u * u * t * b.z + 3 * u * t * t * c.z + t * t * t * d.z); };
+function startInsertion() {
+  clearInsertion(); INS.t = 0;
+  if (RANGE.on || !spawnA[0] || !spawnA[1] || game.round > 1) return false;   // the arrival only opens a match
+  const R = mulberry((game.spawnSeed || 1) * 977 + game.round * 131 + 7);
+  const indoor = MAPS[curMap] && MAPS[curMap].indoor && TOWER.exitZ !== null;
+  for (const team of [0, 1]) {
+    const A = spawnA[team]; if (!A) continue;
+    // the same crew, in the same order, on every machine
+    const crew = units.filter(u => u.team === team && u.alive).sort((p, q) => p.idx - q.idx);
+    if (indoor) { startRappel(team, A, crew, R); continue; }
+    if (A.L) continue;
+    const kind = R() < .5 ? 'heli' : 'truck', hx = -Math.sign(A.x) || (team ? -1 : 1), side = R() < .5 ? 1 : -1;
+    const v = { team, kind, mesh: kind === 'heli' ? heliMesh() : truckMesh(), yaw: hx > 0 ? 0 : Math.PI, t: 0, crew, A: { x: A.x, z: A.z }, pos: new V3(), dir: hx, pitch: 0, bank: 0, side };
+    v.arrive = kind === 'heli' ? 4.4 : 2.6;
+    const gy = floorAt(A.x, A.z, 30);
+    if (kind === 'heli') {
+      v.stop = new V3(A.x - hx * .5, gy + 1.9, A.z);
+      v.p0 = new V3(A.x - hx * 75, gy + 38, A.z + side * 45); v.p1 = new V3(A.x - hx * 35, gy + 20, A.z + side * 30); v.p2 = new V3(A.x - hx * 9, gy + 4, A.z + side * 2);
+    } else { v.stop = new V3(A.x + hx * 3.2, gy, A.z); v.from = new V3(A.x - hx * 48, gy, A.z); }
+    v.pos.copy(kind === 'heli' ? v.p0 : v.from); scene.add(v.mesh);
+    crew.forEach((u, k) => {
+      const seat = kind === 'heli' ? [-.9 + Math.floor(k / 2) * .55, .1, (k % 2 ? 1 : -1) * .55] : [-.9 - Math.floor(k / 2) * .6, 1.1, (k % 2 ? 1 : -1) * .62];
+      u.ins = { v, kind, seat, jumpAt: v.arrive + .35 + k * (kind === 'heli' ? .42 : .45), phase: 'ride', t: 0 };
+      u.insRoll = 0;
+      if (u === player) { const a = insSeatFacing(v, seat); pl.yaw = Math.atan2(-Math.cos(a), -Math.sin(a)); pl.pitch = -.05; }
+    });
+    v.leaveAt = v.arrive + .35 + crew.length * (kind === 'heli' ? .42 : .45) + 3;
+    INS.vehs.push(v);
+  }
+  return INS.vehs.length > 0 || INS.ropes.length > 0;
+}
+const insSeatFacing = (v, seat) => { const c = Math.cos(v.yaw), sn = Math.sin(v.yaw), sg = seat[2] > 0 ? 1 : -1; return v.kind === 'heli' ? Math.atan2(sg * c, -sg * sn) : Math.atan2(-sn, -c); };
+// ---- indoors: two ropes down the outside wall to two windows on the spawn floor ----
+function startRappel(team, A, crew, R) {
+  const M = insMats(), sg = team === 0 ? -1 : 1, F = TOWER.fh, B = (A.L || 0) * F, wallX = sg * (HX - .2), outX = sg * (HX + .55), inX = sg * (HX - 1.3), roofY = TOWER.floors * F + .3;
+  // the window gaps along this wall (as the tower builds them), nearest the spawn, away from the stairwell and exit door
+  const gaps = []; for (let s = -HZ + 1.2; s < HZ - 1; s += 4.5) { const c = s + 3.35; if (c + .95 > HZ - .4) continue; const z = sg < 0 ? c : -c; if (Math.abs(z) > HZ - 4.2) continue; if (!A.L && TOWER.exitZ !== null && Math.abs(Math.abs(z) - TOWER.exitZ) < 1) continue; gaps.push(z); }
+  gaps.sort((p, q) => Math.abs(p - A.z) - Math.abs(q - A.z));
+  const wins = gaps.slice(0, 2); if (wins.length < 2) wins.push(wins[0] !== undefined ? wins[0] + 4.5 : A.z);
+  const midZ = (wins[0] + wins[1]) / 2, ds = sg;   // the door on this side of the cabin faces the building
+  const v = { team, kind: 'heli', rappel: true, mesh: heliMesh(), yaw: Math.PI / 2, finalYaw: Math.PI / 2, leaveYaw: sg < 0 ? Math.PI : 0, t: 0, crew, A: { x: A.x, z: A.z }, pos: new V3(), dir: -sg, pitch: 0, bank: 0, side: 1 };
+  v.arrive = 4.4;
+  v.stop = new V3(outX + sg * 1.05, roofY + 4.2, midZ);
+  v.p0 = new V3(outX + sg * 85, roofY + 28, midZ - 45); v.p1 = new V3(outX + sg * 40, roofY + 16, midZ - 20); v.p2 = new V3(outX + sg * 10, roofY + 6, midZ - 3);
+  v.pos.copy(v.p0); scene.add(v.mesh); INS.vehs.push(v);
+  wins.forEach((z, i) => {
+    const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 1.08), M.pane); pane.position.set(wallX + sg * .19, B + 1.55, z); pane.rotation.y = Math.PI / 2; scene.add(pane);
+    INS.panes.push({ mesh: pane, team, i, broken: false, x: wallX + sg * .19, y: B + 1.55, z, sg });
+    // a cable from the door, over this window
+    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(), new V3()]), M.rope); line.visible = false; scene.add(line);
+    INS.ropes.push({ line, team, i, v, ax: clamp(z - midZ, -1.1, 1.1), az: ds * 1.02, x: outX, z });
+  });
+  // you go first if you're on this team; then the next one; the rest alternate cables
+  const order = crew.slice(); const pi = order.indexOf(player); if (pi > 0) { order.splice(pi, 1); order.unshift(player); }
+  const prevOn = [null, null];
+  order.forEach((u, k) => {
+    const rope = k % 2, j = Math.floor(k / 2), z = wins[rope];
+    const land = { x: inX - sg * (j * .7), z: z + (j % 2 ? .5 : -.5) * (j ? 1 : 0), y: B };
+    const seat = [-1.1 + (k % 5) * .5, .1, ds * (k < 5 ? .6 : .2)];
+    const hangY = B + .2, descDur = (v.stop.y + .1 - 1.6 - hangY) / 5 + .6;
+    const P0 = prevOn[rope], descStart = P0 ? P0.descStart + P0.descDur * .55 : v.arrive + .6 + rope * .3;
+    const I = { kind: 'rope', v, seat, team, rope, j, z, outX, wallX, inX, B, roofY, land, pane: INS.panes[INS.panes.length - 2 + rope], phase: 'ride', t: 0, descStart, descDur, hangY, smash: j === 0, anchor: INS.ropes[INS.ropes.length - 2 + rope] };
+    I.swingAt = Math.max(descStart + descDur + (j === 0 ? .85 : .25), P0 ? P0.swingAt + .7 : 0);
+    if (j === 0) I.pane.breakAt = descStart + descDur + .45;
+    prevOn[rope] = I; u.ins = I; u.insRoll = 0;
+    u.ang = u.legAng = sg < 0 ? 0 : Math.PI;
+    insWorld(v, seat[0], seat[1], seat[2], _iw); u.x = _iw.x; u.y = _iw.y; u.z = _iw.z;
+    if (u === player) { pl.yaw = Math.atan2(-Math.cos(u.ang), -Math.sin(u.ang)); pl.pitch = -.08; }
+  });
+  v.leaveAt = Math.max(...order.map(u => u.ins.swingAt)) + 2.5;
+}
+// ---- per frame ----
+const _iw = new V3(), _iw2 = new V3(), _iq = new V3();
+function updateInsertion(dt) {
+  dt_ins = dt; INS.t = (INS.t || 0) + dt;
+  // windows break on schedule even when the one smashing them is another player (or the host's bot)
+  for (const p of INS.panes) if (!p.broken && p.breakAt !== undefined && INS.t > p.breakAt + .15) breakPane(p);
+  // other players and the host's bots arrive on their own machines; let go of their state once they're in
+  if (INS.t > 14) for (const u of units) if (u.ins && (u.remote || u.puppet)) u.ins = null;
+  for (let i = INS.vehs.length - 1; i >= 0; i--) {
+    const v = INS.vehs[i]; v.t += dt;
+    const prev = v.pos.clone();
+    if (v.kind === 'heli') {
+      const fy0 = v.finalYaw !== undefined ? v.finalYaw : v.dir > 0 ? 0 : Math.PI, yaw0 = v.yaw;
+      if (v.t < v.arrive) {
+        // a long decelerating approach: nose down while it's fast, banked through the turn, descending in the last
+        // stretch, then a hard flare (nose up to shed speed) as it comes over the spot
+        const u = v.t / v.arrive, e = 1 - Math.pow(1 - u, 2.6);
+        bez3(v.p0, v.p1, v.p2, v.stop, e, v.pos);
+        const d = v.pos.clone().sub(prev), sp = Math.hypot(d.x, d.z) / Math.max(dt, 1e-3);
+        if (sp > .8) v.yaw = turnTo(v.yaw, u < .8 ? Math.atan2(d.z, d.x) : fy0, dt * (u < .8 ? 1.4 : 2.2));
+        const flare = u < .7 ? 0 : Math.sin(Math.PI * clamp((u - .7) / .3, 0, 1));
+        v.pitch = smooth(v.pitch, -Math.min(.24, sp * .007) * (1 - flare) + .3 * flare, 3.5, dt);
+      } else if (v.t < v.leaveAt) {
+        // settle (a small overshoot), then hover: never perfectly still, the pilot is always correcting
+        const k = v.t - v.arrive, t = v.t, settle = .3 * Math.exp(-k * 3.5) * Math.cos(k * 6);
+        v.pos.copy(v.stop);
+        v.pos.y += settle + Math.sin(t * 1.3) * .06 + Math.sin(t * 3.1 + 1) * .025;
+        v.pos.x += Math.sin(t * .9) * .09 + Math.sin(t * 2.3) * .03; v.pos.z += Math.cos(t * .7) * .1 + Math.sin(t * 1.9 + 2) * .03;
+        v.yaw = turnTo(v.yaw, fy0 + Math.sin(t * .6) * .025, dt * 2);
+        v.pitch = smooth(v.pitch, Math.sin(t * 1.1) * .025 + settle * .2, 3, dt); v.bank = smooth(v.bank, Math.sin(t * .8 + 1) * .03, 3, dt);
+      } else {
+        // departure: pull collective and lift straight up, then nose down, accelerate and climb away in a banking turn
+        const u = v.t - v.leaveAt;
+        if (u < 1.1) { v.vy = Math.min(3.5, (v.vy || 0) + dt * 4); v.pos.y += v.vy * dt; v.pitch = smooth(v.pitch, .04, 3, dt); }
+        else {
+          v.yaw = turnTo(v.yaw, v.leaveYaw !== undefined ? v.leaveYaw : v.dir > 0 ? Math.PI : 0, dt * .9);
+          v.spd = Math.min(38, (v.spd || 0) + dt * 9); v.pitch = smooth(v.pitch, -.26, 2.5, dt);
+          v.pos.x += Math.cos(v.yaw) * v.spd * dt; v.pos.z += Math.sin(v.yaw) * v.spd * dt; v.pos.y += dt * (3.5 + v.spd * .12);
+        }
+        if (u > 9) { scene.remove(v.mesh); INS.vehs.splice(i, 1); continue; }
+      }
+      // bank follows how hard it's turning
+      const yr = angWrap(v.yaw - yaw0) / Math.max(dt, 1e-3);
+      if (!(v.t >= v.arrive && v.t < v.leaveAt)) v.bank = smooth(v.bank, clamp(yr * .45, -.5, .5), 3, dt);
+      // the rotor disc tilts the way it's being flown
+      v.mesh.userData.mast.rotation.z = v.pitch * .35; v.mesh.userData.mast.rotation.x = v.bank * .35;
+      // exhaust haze
+      v.exh = (v.exh || 0) - dt; if (v.exh <= 0) { v.exh = .12; for (const z of [-.8, .8]) { insWorld(v, -1.2, 2.3, z, _iw); puff(_iw.x, _iw.y, _iw.z, 0x3a3a3a, .12, .5); } }
+      v.mesh.userData.hub.rotation.y += dt * 34; v.mesh.userData.tail.rotation.z += dt * 64;
+      v.mesh.userData.beacon.visible = (v.t % 1.1) < .12;
+      // rotor wash: dust thrown out in a ring on the ground under it
+      const agl = v.pos.y - floorAt(v.pos.x, v.pos.z, v.pos.y);
+      if (agl < 16) { v.wash = (v.wash || 0) - dt; const k2 = 1 - agl / 16; if (v.wash <= 0) { v.wash = .03; for (let n = 0; n < 1 + Math.round(k2 * 3); n++) { const a = Math.random() * TAU, r = rand(1.5, 4) + agl * .25, sp2 = rand(3, 7) * k2; puff(v.pos.x + Math.cos(a) * r, v.pos.y - agl + .2, v.pos.z + Math.sin(a) * r, 0xb8a888, .6 + Math.random() * .6, 1.1, Math.cos(a) * sp2, Math.sin(a) * sp2); } } }
+    } else {
+      if (v.t < v.arrive) {
+        const u = v.t / v.arrive, e = 1 - Math.pow(1 - u, 2.2); v.pos.lerpVectors(v.from, v.stop, e);
+        v.pitch = -.05 * Math.sin(Math.PI * Math.min(1, u * 1.1)) * (u > .7 ? 1 : .3);
+      } else if (v.t < v.leaveAt) { v.pos.copy(v.stop); const k = v.t - v.arrive; v.pitch = -.06 * Math.exp(-k * 3) * Math.cos(k * 9); }
+      else {
+        const u = v.t - v.leaveAt; v.yaw += dt * .45 * (v.A.z > 0 ? -1 : 1) * Math.min(1, u);
+        const sp = Math.min(14, 1 + u * 5); v.pos.x += Math.cos(v.yaw) * dt * sp; v.pos.z += Math.sin(v.yaw) * dt * sp; v.pitch = .03 * Math.min(1, u);
+        if (u > 7) { scene.remove(v.mesh); INS.vehs.splice(i, 1); continue; }
+      }
+      const mv = v.pos.distanceTo(prev); for (const w of v.mesh.userData.wheels) w.rotation.y -= mv / .5;
+      v.mesh.userData.body.rotation.z = v.pitch;
+      if (mv > .02) { v.dust = (v.dust || 0) - dt; if (v.dust <= 0) { v.dust = .07; insWorld(v, -3.2, 0, (Math.random() - .5) * 2.2, _iw); puff(_iw.x, _iw.y + .2, _iw.z, 0xb8a888, .45, .8); } }
+    }
+    v.mesh.position.copy(v.pos); v.mesh.rotation.order = 'YXZ'; v.mesh.rotation.y = -v.yaw;
+    if (v.kind === 'heli') { v.mesh.rotation.z = v.pitch; v.mesh.rotation.x = v.bank; }
+    v.sndT = (v.sndT || 0) - dt;
+    if (v.sndT <= 0 && AC) {
+      v.sndT = v.kind === 'heli' ? .075 : .11;
+      const s2 = spatial(v.pos.x, v.pos.z, v.pos.y + 1), slap = v.kind === 'heli' ? 1 + Math.min(1.2, Math.abs(v.pitch) * 3 + Math.abs(v.bank) * 2) : 1, o = outNode(s2.vol * (v.kind === 'heli' ? 1.1 : .5) * slap, s2.pan, s2.d);
+      nz(o, AC.currentTime, v.kind === 'heli' ? 85 : 60, .8, .005, v.kind === 'heli' ? .07 : .1, 'lowpass', .7);
+      if (v.kind === 'heli') { nz(o, AC.currentTime, 1600, 2, .002, .02, 'bandpass', .12 * slap); const cp = camera.position, dx = v.pos.x - cp.x, dy = v.pos.y - cp.y, dz = v.pos.z - cp.z, dl = Math.hypot(dx, dy, dz) || 1, vr = v.prevD !== undefined ? (v.prevD - dl) / .075 : 0; v.prevD = dl; const f = 1150 * 343 / (343 - clamp(vr, -80, 80)); osc(o, AC.currentTime, 'sawtooth', f, f, .01, .08, .03); }
+      else nz(o, AC.currentTime, 140, 1.2, .01, .1, 'bandpass', .25);
+    }
+    if (AC && v.kind === 'truck' && !v.braked && v.t > v.arrive - .6) { v.braked = true; const s3 = spatial(v.pos.x, v.pos.z, v.pos.y + .5), o3 = outNode(s3.vol * .5, s3.pan, s3.d); osc(o3, AC ? AC.currentTime : 0, 'sawtooth', 2100, 1700, .05, .5, .04); nz(o3, AC ? AC.currentTime : 0, 3000, 3, .05, .45, 'bandpass', .12); }
+    if (v.kind === 'truck' && !v.gate && v.crew.some(u => u.ins && u.ins.phase !== 'ride')) { v.gate = true; insWorld(v, -3.6, 1, 0, _iw); sfxThump(.5, _iw.x, _iw.z, _iw.y); sfxClick(900, .5, _iw.x, _iw.z, _iw.y); }
+  }
+  // ropes follow whoever is on them; glass shards fall
+  for (const r of INS.ropes) {
+    const v = r.v; r.line.visible = !!v && v.t > v.arrive - .2 && INS.vehs.includes(v);
+    if (!r.line.visible) continue;
+    insWorld(v, r.ax, .1, r.az, _iw);
+    const rider = units.find(u => u.ins && u.ins.kind === 'rope' && u.ins.team === r.team && u.ins.rope === r.i && (u.ins.phase === 'desc' || u.ins.phase === 'hang' || u.ins.phase === 'smash'));
+    const p = r.line.geometry.attributes.position; p.setXYZ(0, _iw.x, _iw.y, _iw.z);
+    if (rider) p.setXYZ(1, rider.x, (rider.y || 0) + 1.65, rider.z); else p.setXYZ(1, _iw.x + Math.sin(INS.t * 1.3 + r.i) * .3, Math.max(_iw.y - 9, 0), _iw.z);
+    p.needsUpdate = true; r.line.geometry.computeBoundingSphere();
+  }
+
+  for (let i = INS.shards.length - 1; i >= 0; i--) {
+    const s = INS.shards[i]; s.t += dt; s.v.y -= GRAV * dt; s.m.position.addScaledVector(s.v, dt); s.m.rotation.x += s.w * dt; s.m.rotation.y += s.w * .7 * dt;
+    const fy = floorAt(s.m.position.x, s.m.position.z, s.m.position.y + .1); if (s.m.position.y < fy + .01) { if (s.w && Math.random() < .35) sfxClick(5200 + Math.random() * 2600, .25, s.m.position.x, s.m.position.z, fy); s.m.position.y = fy + .01; s.v.set(0, 0, 0); s.w = 0; }
+    if (s.t > 6) { scene.remove(s.m); INS.shards.splice(i, 1); }
+  }
+}
+function breakPane(P) {
+  if (P.broken) return; P.broken = true; scene.remove(P.mesh);
+  const M = insMats();
+  for (let k = 0; k < 26; k++) {
+    const g = new THREE.BufferGeometry(); const a = rand(.03, .12); g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, a, rand(-.05, .05), 0, rand(0, a), a * rand(.6, 1.4), 0], 3)); g.computeVertexNormals();
+    const m = new THREE.Mesh(g, M.shard); m.position.set(P.x, P.y + rand(-.5, .5), P.z + rand(-.9, .9)); scene.add(m);
+    INS.shards.push({ m, t: 0, v: new V3(-P.sg * rand(1, 4), rand(-.5, 1.5), rand(-1, 1)), w: rand(-12, 12) });
+  }
+  puff(P.x, P.y, P.z, 0xe8f0f4, .35, .5);
+  if (AC) { const s2 = spatial(P.x, P.z, P.y), o = outNode(Math.min(1.6, s2.vol * 2.2), s2.pan, s2.d); const t = AC.currentTime; nz(o, t, 180, .8, .001, .08, 'lowpass', .8); nz(o, t, 3800, 1.5, .001, .3, 'highpass', 1.1); nz(o, t, 6200, 4, .001, .6, 'bandpass', .7); for (let i = 0; i < 14; i++) nz(o, t + .05 + Math.random() * .9, 4200 + Math.random() * 4500, 9, .001, .03 + Math.random() * .04, 'bandpass', .3 + Math.random() * .25); }
+}
+// ---- a unit coming in ----
+function insDone(u, faceAng) {
+  u.insRoll = 0; u.ins = null; u.crouch = .25; u.ang = u.legAng = faceAng; u.vx = u.vz = 0;
+  if (u === player) { pl.yaw = Math.atan2(-Math.cos(faceAng), -Math.sin(faceAng)); pl.pitch = 0; pl.insFx = null; if (game.round === 1) announce('GAME ON', 'Hold right-click or F to aim · 1 / 2 switch weapons · 3 knife · X inspect', 'var(--rag)', 2.6); else announce('GO', null, 'var(--rag)', 1); }
+}
+function updateInsUnit(u, dt) {
+  const I = u.ins; I.t += dt;
+  if (I.kind === 'rope') return updateRopeUnit(u, dt);
+  const v = I.v, faceAng = v.dir > 0 ? 0 : Math.PI, fx = Math.cos(faceAng), fz = Math.sin(faceAng);
+  const fxv = u === player ? (pl.insFx || (pl.insFx = {})) : {};
+  if (I.phase === 'ride') {
+    insWorld(v, I.seat[0], I.seat[1], I.seat[2], _iw); u.x = _iw.x; u.y = _iw.y; u.z = _iw.z; u.vx = u.vz = 0; u.crouch = .75;
+    if (u !== player) u.ang = u.legAng = insSeatFacing(v, I.seat);
+    // the ride moves you: the cabin rolls and pitches with the aircraft, the truck bed bumps
+    fxv.p = (v.pitch || 0) * .5; fxv.r = (v.bank || 0) * .6; fxv.dip = v.kind === 'truck' ? Math.abs(Math.sin(v.t * 11)) * .015 * (v.t < v.arrive ? 1 : 0) : Math.sin(v.t * 2.3) * .01;
+    if (v.t >= I.jumpAt) { I.phase = 'door'; I.pt = 0; I.d0 = _iw.clone(); }
+    return;
+  }
+  if (I.phase === 'door') {
+    // shuffle to the door edge (or the tailgate), gun in close
+    I.pt += dt; const s = Math.min(1, I.pt / .38), e = s * s * (3 - 2 * s);
+    const ex = v.kind === 'heli' ? I.seat[0] : -3.45, ez = v.kind === 'heli' ? (I.seat[2] > 0 ? 1.05 : -1.05) : I.seat[2] * .6;
+    insWorld(v, ex, I.seat[1], ez, _iw2); u.x = lerp(I.d0.x, _iw2.x, e); u.y = lerp(I.d0.y, _iw2.y, e); u.z = lerp(I.d0.z, _iw2.z, e); u.crouch = .6 - .3 * e;
+    if (u !== player) u.ang = turnTo(u.ang, faceAng, dt * 4);
+    fxv.p = -.15 * e; fxv.r = 0; fxv.dip = 0;
+    if (s >= 1) {
+      // push off: out and forward, the drop does the rest
+      const out = v.kind === 'heli' ? (I.seat[2] > 0 ? 1 : -1) : 0, c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
+      const ox = v.kind === 'heli' ? -sn * out : -c, oz = v.kind === 'heli' ? c * out : -sn;
+      I.vel = new V3(ox * 1.7 + fx * 1.2, v.kind === 'heli' ? .9 : 1.6, oz * 1.7 + fz * 1.2); I.phase = 'fall'; sndRustle(.2);
+    }
+    return;
+  }
+  if (I.phase === 'fall') {
+    I.vel.y -= GRAV * dt; u.x += I.vel.x * dt; u.y += I.vel.y * dt; u.z += I.vel.z * dt; u.vx = I.vel.x; u.vz = I.vel.z; u.crouch = .55;
+    if (u !== player) u.ang = turnTo(u.ang, faceAng, dt * 5); u.legAng = u.ang;
+    fxv.p = -.25; fxv.r = (I.vel.x * fz - I.vel.z * fx) * .02; fxv.dip = 0;
+    const fy = floorAt(u.x, u.z, u.y + .5);
+    if (u.y <= fy) { u.y = fy; I.impact = Math.min(1, -I.vel.y / 7); I.phase = 'land'; I.pt = 0; sndStep(u.x, u.z, true, true); if (u === player) pl.shake = Math.max(pl.shake || 0, .5 + I.impact * .5); }
+    return;
+  }
+  if (I.phase === 'land') {
+    // knees take it; out of a helicopter, straight into a forward roll
+    I.pt += dt; const s = Math.min(1, I.pt / .14); u.crouch = .6 + .4 * Math.sin(Math.PI * s * .5); u.vx = u.vz = 0;
+    fxv.p = -.3 + .1 * s; fxv.dip = .32 * I.impact * Math.sin(Math.PI * s); fxv.r = 0;
+    if (s >= 1) { I.phase = v.kind === 'heli' ? 'roll' : 'rise'; I.pt = 0; I.r0 = new V3(u.x, u.y, u.z); }
+    return;
+  }
+  if (I.phase === 'roll') {
+    I.pt += dt; const s = Math.min(1, I.pt / .62), e = s * s * (3 - 2 * s);
+    u.x = I.r0.x + fx * 1.25 * e; u.z = I.r0.z + fz * 1.25 * e; u.y = floorAt(u.x, u.z, u.y + .5); u.crouch = 1; u.insRoll = e; u.vx = fx * 2; u.vz = fz * 2;
+    if (Math.abs(s - .5) < dt / .62) sndRustle(.25);
+    if (s >= 1) { u.insRoll = 0; I.phase = 'rise'; I.pt = 0; }
+    return;
+  }
+  if (I.phase === 'rise') {
+    I.pt += dt; const s = Math.min(1, I.pt / .3); u.crouch = 1 - .75 * s; u.vx = u.vz = 0; fxv.p = -.15 * (1 - s); fxv.dip = 0;
+    if (s >= 1) insDone(u, faceAng);
+  }
+}
+function updateRopeUnit(u, dt) {
+  const I = u.ins, sg = I.team === 0 ? -1 : 1, faceAng = sg < 0 ? 0 : Math.PI, fxv = u === player ? (pl.insFx || (pl.insFx = {})) : {};
+  const t = I.t;
+  u.vx = u.vz = 0;
+  if (I.phase === 'ride') {
+    // sitting in the open door as it flies in, rifle in your hands
+    insWorld(I.v, I.seat[0], I.seat[1], I.seat[2], _iw); u.x = _iw.x; u.y = _iw.y; u.z = _iw.z; u.crouch = .75; u.ang = u.legAng = faceAng;
+    fxv.p = (I.v.pitch || 0) * .5; fxv.r = (I.v.bank || 0) * .6; fxv.dip = Math.sin(I.v.t * 2.3) * .01; fxv.gun = null;
+    if (t >= I.descStart) { I.phase = 'desc'; insWorld(I.v, I.anchor.ax, .1, I.anchor.az, _iw); I.a0 = _iw.clone(); I.y0 = u.y; sndRustle(.2); }
+    return;
+  }
+  if (I.phase === 'desc') {
+    // lowered on the cable: out of the door, swinging under it, down to the window, rifle held the whole way
+    const s = clamp((t - I.descStart) / I.descDur, 0, 1), e = s * s * (3 - 2 * s), m = Math.min(1, s * 2.5);
+    insWorld(I.v, I.anchor.ax, .1, I.anchor.az, _iw);
+    const sway = (1 - s) * .12;
+    u.x = lerp(_iw.x, I.outX, m) + Math.sin(t * 2.2) * sway; u.z = lerp(_iw.z, I.z, m) + Math.cos(t * 1.6) * sway;
+    u.y = lerp(_iw.y - 1.65, I.hangY, e); u.crouch = .2; u.ang = u.legAng = faceAng;
+    fxv.p = -.12 - .1 * Math.sin(Math.PI * s); fxv.r = Math.sin(t * 2.2) * .03 * (1 - s); fxv.dip = 0; fxv.gun = null;
+    I.zipT = (I.zipT || 0) - dt; if (I.zipT <= 0 && s < .95) { I.zipT = .45; sfxScrape(900, 500, .35, .22, u.x, u.z, u.y + 1.7); }
+    if (s >= 1) { I.phase = I.smash && !I.pane.broken ? 'smash' : 'hang'; I.pt = 0; sfxThump(.2, u.x, u.z, u.y); }
+    return;
+  }
+  if (I.phase === 'smash') {
+    // drive the stock through the glass
+    I.pt += dt; const s = I.pt / .75; fxv.gun = 'smash'; fxv.smash = clamp(s, 0, 1); fxv.p = 0; u.knifeAnim = s < .6 ? 1 : 0;
+    if (s > .5 && !I.pane.broken) { breakPane(I.pane); if (u === player) pl.shake = Math.max(pl.shake || 0, .4); }
+    if (s >= 1) { I.phase = 'hang'; fxv.gun = null; }
+    return;
+  }
+  if (I.phase === 'hang') {
+    u.x = I.outX + (sg < 0 ? -1 : 1) * .1; u.y = I.hangY + Math.sin(t * 2) * .02; fxv.gun = null;
+    if (t >= I.swingAt && I.pane.broken) { I.phase = I.hangY > I.B + .3 ? 'drop' : 'swing'; I.pt = 0; I.y0 = u.y; }
+    return;
+  }
+  if (I.phase === 'drop') {
+    I.pt += dt; const s = Math.min(1, I.pt / .35); u.y = lerp(I.y0, I.B + .2, s * s);
+    if (s >= 1) { I.phase = 'swing'; I.pt = 0; I.y0 = u.y; }
+    return;
+  }
+  if (I.phase === 'swing') {
+    // swing in feet first through the frame and land inside
+    I.pt += dt; const s = Math.min(1, I.pt / .6), e = s * s * (3 - 2 * s);
+    const ax = I.outX, ay = I.y0, cx = I.wallX, cy = I.B + 1.25, bx = I.land.x, by = I.B;
+    const q = 1 - e; u.x = q * q * ax + 2 * q * e * cx + e * e * bx; u.y = q * q * ay + 2 * q * e * cy + e * e * by; u.z = lerp(I.z, I.land.z, e);
+    u.crouch = .7; fxv.gun = s < .5 ? 'low' : null; fxv.p = -.2 * Math.sin(Math.PI * s); fxv.dip = 0;
+    if (Math.abs(s - .45) < dt / .6) sndRustle(.25);
+    if (s >= 1) { I.phase = 'land'; I.pt = 0; sndStep(u.x, u.z, true, true); if (u === player) pl.shake = Math.max(pl.shake || 0, .45); }
+    return;
+  }
+  if (I.phase === 'land') {
+    I.pt += dt; const s = Math.min(1, I.pt / .4); u.crouch = 1 - .7 * s; fxv.dip = .2 * Math.sin(Math.PI * Math.min(1, s * 2)); fxv.p = 0; fxv.gun = null;
+    if (s >= 1) insDone(u, faceAng);
+  }
+}
+// first person while arriving: your own eyes on the ride, the jump, the landing and the roll
+function insPlayerCamera() {
+  const u = player, roll = u.insRoll || 0, F = pl.insFx || {};
+  const fx = Math.cos(u.ang || 0), fz = Math.sin(u.ang || 0);
+  const eye = (u.y || 0) + (roll ? .5 + Math.cos(Math.PI * roll * 2) * .45 : eyeY(u)) - (F.dip || 0);
+  camera.position.set(u.x + (roll ? fx * Math.sin(Math.PI * roll) * .25 : 0), eye, u.z + (roll ? fz * Math.sin(Math.PI * roll) * .25 : 0));
+  camera.rotation.order = 'YXZ'; camera.rotation.set(pl.pitch + (F.p || 0) - roll * TAU + Math.sin(game.time * 97) * (pl.shake || 0) * .01, pl.yaw, (F.r || 0));
+  pl.shake = (pl.shake || 0) * Math.exp(-dt_ins * 5);
+  if (!u.ins || u.ins.kind !== 'rope') player.ang = Math.atan2(-Math.cos(pl.yaw), -Math.sin(pl.yaw));
+}
+let dt_ins = .016;
+
 function startRound() {
   if (netGame && net.host && game.round > 1) relay({ t: 'round', st: 'start', round: game.round });
   const k = [0, 0]; pickSpawns();
@@ -3777,7 +4420,9 @@ function startRound() {
   loadSlot(0);
   Object.assign(pl, { yaw: player.team ? Math.PI / 2 : -Math.PI / 2, pitch: 0, reloading: 0, cd: 0, ads: 0, adsToggle: false, stamina: 1, breath: 1, lean: 0, gasp: 0, recoilP: 0, swapT: 0, alt: false, altK: 0, flipT: 0, ringT: 0, rk: 0, reloadT: 1, reloadEmpty: false, knife: KNIFE_ONLY, knifeDraw: KNIFE_ONLY ? .35 : 0, stabT: 0, bladeHit: 0, throwKT: 0, pullT: 0, knifeGone: false, stabTgt: null, trav: null, eyeDip: 0, travRoll: 0, travK: 0, air: false, ladder: null, proneWant: false, proneK: 0, bipodK: 0, crawlK: 0 });
   for (const t of teamIntel) t.t = -99;
-  game.state = 'countdown'; game.cdT = 3.2; game.roundT = ROUND_TIME;
+  game.state = 'live'; game.cdT = 0; game.roundT = ROUND_TIME;
+  if (!RANGE.on) setTimeout(() => sfxHorn(1.1, .35), 200);
+  if (!startInsertion() && !RANGE.on) announce(game.round === 1 ? 'GAME ON' : 'GO', game.round === 1 ? 'Hold right-click or F to aim · 1 / 2 switch weapons · 3 knife · X inspect' : null, 'var(--rag)', game.round === 1 ? 2.6 : 1);
   $('#hud').classList.toggle('range', RANGE.on && !netGame); $('#rangePanel').hidden = !(RANGE.on && !netGame);
   if (RANGE.on && !netGame) { game.state = 'live'; game.cdT = 0; announce('FIRING RANGE', 'Steel from 10 to 100 m · L switches gun · unlimited ammo', 'var(--rag)', 3); }
   $('#feed').innerHTML = ''; $('#vignette').style.opacity = 0; $('#spec').hidden = true;
@@ -3997,16 +4642,27 @@ for (const k of ['ar', 'cqb', 'pistol']) for (const [n, f] of Object.entries(ACT
 ACT.ar.chargeHalf = backOf(ACT.ar.charge, -.03);
 const EPORT = new V3(-.05, .07, .05), EPORT_IN = new V3(-.022, .035, .05);
 const RLD_EV = {
-  release: () => sndClick(2600, .3), drop: () => sndMagDrop(), rustle: () => sndRustle(.22),
-  seat: () => { sndClick(1300, .55); vm.seatK = 1; }, tug: () => { sndClick(1900, .2); vm.seatK = -.6; },
-  slap: () => { sndClick(1050, .65); vm.seatK = .8; }, charge: () => sndClick(2300, .45), chargeRel: () => { sndClick(1500, .6); vm.seatK = .5; },
-  slide: () => { sndClick(2400, .55); vm.seatK = .4; }, cover: () => sndClick(1100, .4), coverShut: () => { sndClick(900, .55); vm.seatK = .5; },
-  cock: () => sndClick(2000, .45), bolt1: () => sndClick(2600, .3), bolt2: () => sndClick(2000, .35),
-  knock: () => { sndClick(850, .6); vm.seatK = -.5; setTimeout(sndMagDrop, 320); },
-  peek: () => sndClick(3200, .15), belt: () => { sndRustle(.3); setTimeout(() => sndClick(2600, .25), 120); },
-  load: () => { const k = pl.mags.findIndex(c => c > 0); if (k < 0) return; pl.mags[k]--; if (!pl.mags[k]) pl.mags.splice(k, 1); pl.ammo++; sndClick(1500, .35); updateAmmo(); },
-  pump: () => { if (pl.rPlan) pl.rPlan.pumped = true; vm.boltA = 1; sndClick(1300, .4); setTimeout(() => sndClick(1700, .4), 180); }
+  release: () => { sfxClick(3000, .32); sfxSpring(.08); setTimeout(() => sfxScrape(2600, 1700, .09, .14), 30); },
+  drop: () => { sfxScrape(1800, 800, .13, .22); if (!pl.rMagOut) setTimeout(sndMagDrop, 280); },
+  rustle: () => { sfxVelcro(.16); sfxCloth(.14); },
+  seat: () => { sfxScrape(900, 1700, .07, .22); setTimeout(() => { sfxClick(1400, .6); sfxThump(.3); vm.seatK = 1; }, 60); },
+  tug: () => { sfxClick(1900, .18); vm.seatK = -.6; },
+  slap: () => { sfxThump(.55); sfxClick(1100, .55); vm.seatK = .8; },
+  charge: () => { sfxScrape(2400, 1300, .1, .3); sfxClick(2600, .3); },
+  chargeRel: () => { sfxClick(1800, .62); sfxSpring(.12); sfxThump(.2); vm.seatK = .5; },
+  slide: () => { sfxScrape(2600, 1600, .06, .25); setTimeout(() => { sfxClick(2400, .55); sfxSpring(.1); }, 50); vm.seatK = .4; },
+  cover: () => { sfxClick(1100, .35); if (AC) { const t = AC.currentTime, o = outNode(.12, 0, 0); osc(o, t, 'sawtooth', 320, 210, .02, .25, .2); } },
+  coverShut: () => { sfxThump(.4); sfxClick(900, .55); vm.seatK = .5; },
+  cock: () => { sfxScrape(2200, 1500, .05, .2); sfxClick(2000, .45); },
+  bolt1: () => { sfxClick(2600, .35); setTimeout(() => sfxScrape(2400, 1400, .12, .28), 60); },
+  bolt2: () => { sfxScrape(1400, 2500, .1, .28); setTimeout(() => { sfxClick(2100, .5); sfxThump(.15); }, 100); },
+  knock: () => { sfxThump(.6); sfxClick(850, .55); vm.seatK = -.5; },
+  peek: () => sfxClick(3200, .14),
+  belt: () => { sfxVelcro(.12); for (let i = 0; i < 7; i++) setTimeout(() => sfxClick(2600 + Math.random() * 900, .14), 60 + i * 35); },
+  load: () => { const k = pl.mags.findIndex(c => c > 0); if (k < 0) return; pl.mags[k]--; if (!pl.mags[k]) pl.mags.splice(k, 1); pl.ammo++; sfxScrape(1100, 1700, .06, .2); setTimeout(() => sfxClick(1500, .38), 55); updateAmmo(); },
+  pump: () => { if (pl.rPlan) pl.rPlan.pumped = true; vm.boltA = 1; sfxScrape(1600, 900, .1, .3); sfxClick(1300, .4); setTimeout(() => { sfxScrape(900, 1700, .08, .3); sfxClick(1700, .45); }, 180); }
 };
+
 // emergency reload start: the empty mag is dropped while the hand goes straight to a fresh one
 const DROP_KEYS = [[0, 'grip', 'L'], [.12, 'pouch'], [.3, 'pouch'], [.46, 'below', 'M'], [.58, 'well', 'M'], [.62, 'seated', 'M'], [.67, 'well', 'M']];
 const DROP_MAG = [[.07, .3, 'drop'], [.3, .62, 'hand', .32, 0]];
@@ -4129,6 +4785,16 @@ function startReload() {
   pl.rEvents = plan.ev.map(e => [e[0], RLD_EV[e[1]]]);
   updateAmmo();
 }
+// ---- mechanical sound kit: everything is built from a few physical pieces ----
+// a sharp contact with a short metallic ring; a slide (noise swept through a narrow band); a dull thump; a velcro rip
+function sfxOut(v, x, z, y) { if (x === undefined) return outNode(v, 0, 0); const s2 = spatial(x, z, y); return outNode(v * s2.vol * 1.6, s2.pan, s2.d); }
+function sfxClick(f, v, x, z, y) { if (!AC) return; const t = AC.currentTime, o = sfxOut(v, x, z, y); nz(o, t, f, 5, .0008, .025, 'bandpass', .8); osc(o, t, 'sine', f * .62, f * .6, .001, .05, .12); nz(o, t + .004, f * 1.7, 9, .0005, .02, 'bandpass', .25); }
+function sfxScrape(f0, f1, dur, v, x, z, y) { if (!AC) return; const t = AC.currentTime, o = sfxOut(v, x, z, y); const f = nz(o, t, f0, 3.5, .01, dur, 'bandpass', .7); f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(60, f1), t + dur); }
+function sfxThump(v, x, z, y) { if (!AC) return; const t = AC.currentTime, o = sfxOut(v, x, z, y); nz(o, t, 220, .7, .002, .09, 'lowpass', .9); osc(o, t, 'sine', 140, 55, .002, .1, .5); }
+function sfxVelcro(v) { if (!AC) return; const t = AC.currentTime, o = outNode(v, -.15, 0); for (let i = 0; i < 9; i++) nz(o, t + i * .012 + Math.random() * .006, 2400 + Math.random() * 1800, 2, .001, .012, 'bandpass', .5); }
+function sfxSpring(v) { if (!AC) return; const t = AC.currentTime, o = outNode(v, 0, 0); osc(o, t, 'triangle', 3100, 2950, .001, .12, .12); }
+function sfxCloth(v) { if (!AC) return; const t = AC.currentTime, o = outNode(v, 0, 0); nz(o, t, 900, .5, .02, .16, 'bandpass', .5); nz(o, t + .04, 1800, .6, .02, .1, 'bandpass', .25); }
+function sfxHorn(len, v) { if (!AC) return; const t = AC.currentTime, o = outNode(v, 0, 0); for (const f of [233, 294, 349]) osc(o, t, 'sawtooth', f, f * .99, .04, len, .09); nz(o, t, 600, .8, .05, len, 'bandpass', .05); }
 function sndRustle(v) { if (!AC) return; const t = AC.currentTime, o = outNode(v || .2, -.2, 0); nz(o, t, 1300, .6, .01, .14, 'bandpass', .6); nz(o, t + .05, 2600, .8, .01, .08, 'bandpass', .3); }
 const LOOSE_MAGS = [];
 function spawnWorldMag(src, fling) {
@@ -4271,6 +4937,11 @@ function updateBBs(dt) {
         b.hitDone = true; if (b.bounced && b.owner === player) feed('Ricochet hit');
         const hd = Math.hypot(ix - b.ox, iz - b.oz);
         if (!netGame) netHit(uh.u, b.owner, hd);
+        else if (uh.u === player && b.owner !== player) {
+          // a BB touched you on your own screen: you're out, and it counts for whoever fired it
+          if (net.host) netHit(player, b.owner, hd);
+          else { registerHit(player, b.owner, hd); relay({ t: 'hitclaim', v: units.indexOf(player), s: units.indexOf(b.owner), d: r2(hd), self: 1 }, 'host'); }
+        }
         else if (net.host) { if (!(b.owner && b.owner.remote)) netHit(uh.u, b.owner, hd); }   // a remote player's own game claims their hits
         else if (b.owner === player) relay({ t: 'hitclaim', v: units.indexOf(uh.u), s: units.indexOf(player), d: r2(hd) }, 'host');
         b.vx = -nvx * .1; b.vy = 1; b.vz = -nvz * .1; b.x = ix; b.y = iy; b.z = iz; b.bounced = true; continue;
@@ -4533,7 +5204,7 @@ function throwSolve(from, to, ang, maxV) {
 // ---- the player's throw ----
 function startThrow(kind) {
   if (KNIFE_ONLY) return;
-  if (!player || !player.alive || !playing() || game.state === 'countdown' || pl.throwT > 0 || pl.reloading > 0 || pl.trav || pl.ladder || pl.proneK > 0) return;
+  if (!player || !player.alive || !playing() || game.state === 'countdown' || pl.throwT > 0 || pl.reloading > 0 || pl.trav || pl.ladder || (pl.proneK > 0 && pl.proneK < 1)) return;
   if (!pl.gren || !pl.gren[kind]) { sndClick(3000, .2); return; }
   pl.gren[kind]--; pl.throwT = .8; pl.throwKind = kind; pl.thrown = false; motorOn(false); updateAmmo();
 }
@@ -4547,10 +5218,12 @@ function updateThrow(dt) {
     // rolled underhand only when crouched and looking at the ground in front; otherwise lobbed overhand
     const f = new V3(); camera.getWorldDirection(f);
     const r = new V3().crossVectors(f, UP).normalize(), o = camera.position;
-    let under = player.crouch > .5 && pl.pitch < -.25;
-    const speed = under ? 8 : player.crouch > .5 ? 14 : 16, lift = under ? .05 : .2;
+    // prone: rolled onto the side, arm swung over the top - a shorter, higher lob
+    const lying = pl.proneK >= 1;
+    let under = !lying && player.crouch > .5 && pl.pitch < -.25;
+    const speed = lying ? 11 : under ? 8 : player.crouch > .5 ? 14 : 16, lift = lying ? .42 : under ? .05 : .2;
     const dir = f.clone(); dir.y += lift; dir.normalize();
-    let start = [o.x + f.x * .35 - r.x * .12, o.y - (under ? .9 : .05), o.z + f.z * .35 - r.z * .12];
+    let start = [o.x + f.x * .35 - r.x * .12, o.y - (under ? .9 : 0) + (lying ? .12 : -.05), o.z + f.z * .35 - r.z * .12];
     // never let it leave the hand inside the cover you're standing against: come back toward your eyes until it's clear
     const clear = p => !pointInBox(p[0], p[1], p[2], .05) && !segBlocked(o.x, o.y, o.z, p[0], p[1], p[2]);
     if (!clear(start)) { under = false; start = [o.x + f.x * .12, o.y - .02, o.z + f.z * .12]; if (!clear(start)) start = [o.x, o.y, o.z]; }
@@ -4814,20 +5487,71 @@ function spawnThrownKnife(owner, p, v, remote, spin) {
   if (netGame && !remote) relay({ t: 'kthrow', o: units.indexOf(owner), p: p.map(r3), v: v.map(r3), s: r3(k.spin) });
   return k;
 }
-function clearThrown() { for (const k of THROWN) scene.remove(k.m); THROWN.length = 0; }
+function clearThrown() { for (const k of THROWN) scene.remove(k.m); THROWN.length = 0; if (typeof pl !== 'undefined' && pl) { pl.recalling = false; pl.catchT = 0; } }
 const _tk = new V3(), _tn = new V3();
+// a hit: the knife comes back. Your hand goes out, it flies back spinning, flips once above your palm and you catch it.
+const _rq = new THREE.Quaternion(), _rv = new V3();
+function recallHand(k, out) {
+  if (k.owner === player) {
+    camera.updateMatrixWorld();
+    const f = new V3(0, 0, -1).applyQuaternion(camera.quaternion), r = new V3(1, 0, 0).applyQuaternion(camera.quaternion), u = new V3(0, 1, 0).applyQuaternion(camera.quaternion);
+    return out.copy(camera.position).addScaledVector(f, .5).addScaledVector(r, .12).addScaledVector(u, -.12);
+  }
+  const o = k.owner; return out.set(o.x + Math.cos(o.ang) * .45, (o.y || 0) + 1.35, o.z + Math.sin(o.ang) * .45);
+}
+function startRecall(k, remote) {
+  if (k.recall) return;
+  k.recall = true; k.rt = 0; k.r0 = new V3(k.x, k.y, k.z); k.stuck = false;
+  k.rDur = clamp(Math.hypot(k.x - k.owner.x, k.z - k.owner.z) / 13, .35, .95);
+  if (k.owner === player) { pl.recalling = true; sndRustle(.15); }
+  if (netGame && !remote) relay({ t: 'krecall', o: units.indexOf(k.owner) });
+}
+function updateRecall(k, dt) {
+  k.rt += dt;
+  const H = recallHand(k, _rv), T1 = k.rDur, T2 = T1;
+  const up = k.owner === player ? new V3(0, 1, 0).applyQuaternion(camera.quaternion) : new V3(0, 1, 0);
+  const side = k.owner === player ? new V3(1, 0, 0).applyQuaternion(camera.quaternion) : new V3(-Math.sin(k.owner.ang), 0, Math.cos(k.owner.ang));
+  if (k.rt < T1) {
+    // back through the air on an arc, spinning end over end, faster as it comes in
+    const u = k.rt / T1, e = u * u * (3 - 2 * u), top = H.clone();
+    const mid = k.r0.clone().lerp(top, .5); mid.y += .6 + k.r0.distanceTo(top) * .12;
+    const p = k.r0.clone().multiplyScalar((1 - e) * (1 - e)).addScaledVector(mid, 2 * e * (1 - e)).addScaledVector(top, e * e);
+    k.x = p.x; k.y = p.y; k.z = p.z;
+    // flies straight back, handle first, no spinning
+    const dir = k.r0.clone().sub(top).normalize();
+    k.m.position.copy(p); k.m.quaternion.copy(_rq.setFromUnitVectors(_kv.set(1, 0, 0), dir.lengthSq() ? dir : _kv.set(0, 0, 1)));
+    if (k.owner === player) k.m.scale.setScalar(lerp(1.4, 1.0, e));
+    if (!k.whoosh && u > .6 && AC) { k.whoosh = true; const s2 = spatial(p.x, p.z, p.y), o = outNode(s2.vol * .4, s2.pan, s2.d); const f2 = nz(o, AC.currentTime, 800, 1.5, .01, .22, 'bandpass', .5); f2.frequency.exponentialRampToValueAtTime(2600, AC.currentTime + .2); }
+  } else if (k.rt < T2) {
+    // one flip in the air above the open hand, then down into it
+    const u = (k.rt - T1) / (T2 - T1), p = H.clone().addScaledVector(up, .4 * (1 - u) + .12 * Math.sin(Math.PI * u));
+    k.m.position.copy(p); k.x = p.x; k.y = p.y; k.z = p.z;
+    const f0 = k.owner === player ? new V3(0, 0, -1).applyQuaternion(camera.quaternion) : new V3(Math.cos(k.owner.ang), 0, Math.sin(k.owner.ang));
+    const bladeUp = up.clone().applyAxisAngle(side, TAU * u);
+    _rq.setFromUnitVectors(_kv.set(1, 0, 0), bladeUp); k.m.quaternion.copy(_rq);
+    k.m.scale.setScalar(k.owner === player ? lerp(1.4, 1.0, u) : 1.4);
+  } else {
+    // caught
+    scene.remove(k.m); THROWN.splice(THROWN.indexOf(k), 1);
+    if (k.owner === player) { pl.recalling = false; pl.knifeGone = false; pl.catchT = .35; sndClick(1100, .5); sndClick(1700, .3); updateAmmo(); }
+    else { k.owner.knifeGone = false; }
+    return true;
+  }
+  return false;
+}
 function updateThrownKnives(dt) {
+  for (const k of THROWN.slice()) if (k.recall) updateRecall(k, dt);
   for (const k of THROWN) {
-    if (k.stuck) continue;
+    if (k.stuck || k.recall) continue;
     const SUB = 4, h = dt / SUB;
-    for (let s = 0; s < SUB && !k.stuck; s++) {
+    for (let s = 0; s < SUB && !k.stuck && !k.recall; s++) {
       k.vy -= GRAV * h;
       const qx = k.x + k.vx * h, qy = k.y + k.vy * h, qz = k.z + k.vz * h;
       // someone in the way takes the hit; the knife drops at their feet
       if (!k.remote && !k.hitDone) for (const u of units) {
         if (!u.alive || u.team === k.owner.team) continue;
         const uy = u.y || 0, d = Math.hypot(qx - u.x, qz - u.z);
-        if (d < .38 && qy > uy && qy < uy + height(u)) { k.hitDone = true; knifeHitOn(u, k.owner); k.vx *= -.15; k.vz *= -.15; k.vy = 1; break; }
+        if (d < .38 && qy > uy && qy < uy + height(u)) { k.hitDone = true; knifeHitOn(u, k.owner); k.vx *= -.15; k.vz *= -.15; k.vy = 1; if (k.owner === player) startRecall(k); break; }
       }
       let tHit = 2, hk = null, ax = -1;
       for (const b of boxesNear(k.x, k.z, qx, qz)) { if (b.soft) continue; const t = segBox(k.x, k.y, k.z, qx, qy, qz, b); if (t >= 0 && t < tHit) { tHit = t; hk = b.kind; ax = SEG_AXIS; } }
@@ -4918,7 +5642,7 @@ function updateKnife(dt) {
     if (pl.throwKT <= 0) pl.throwKT = 0;
   }
   // walk up to your knife and you take it back: pull it out of what it's stuck in, or crouch and pick it up
-  if (pl.knifeGone && !(pl.pullT > 0) && !(pl.throwKT > 0)) {
+  if (pl.knifeGone && !pl.recalling && !(pl.pullT > 0) && !(pl.throwKT > 0)) {
     const ey = (player.y || 0) + eyeY(player);
     const k = THROWN.find(k => k.owner === player && k.stuck && !k.taken && Math.hypot(k.x - player.x, k.z - player.z) < (k.flat ? 1.05 : 1.25) && k.y > (player.y || 0) - .3 && k.y < ey + .5);
     if (k) { pl.pullK = k; pl.pullGround = !!k.flat || k.y < (player.y || 0) + .6; pl.pullDur = pl.pullGround ? 1.05 : .85; pl.pullT = pl.pullDur; k.taken = true; sndRustle(.15); }
@@ -4982,7 +5706,12 @@ function updateKnifeVM(dt, show) {
     }
   }
   let pullG = null, pullAx = null;
-  if (pl.pullT > 0) {
+  if (pl.recalling) {
+    // hand out, open, palm up, waiting for it
+    pullG = _kh.set(.1, -.1, -.5).clone(); pullAx = new V3(0, 0, -1); free = 1;
+  }
+  if (pl.catchT > 0) { pl.catchT = Math.max(0, pl.catchT - dt); const u = 1 - pl.catchT / .35; _kp.lerp(_kv.set(.1, -.12 - Math.sin(Math.PI * u) * .03, -.5), 1 - ease(u)); }
+  if (pl.pullT > 0 && !pl.recalling) {
     const t = pl.pullDur - pl.pullT, gr = pl.pullGround, grab = gr ? .5 : .42, out = gr ? .62 : .58;
     if (pl.pullK) {
       // where the handle really is, seen through the viewmodel camera
@@ -5088,42 +5817,130 @@ function updateKnifeVM(dt, show) {
 }
 const _kv = new V3();
 // bots in a knife fight: hunt the nearest enemy they know about, close in with jukes, and stab when in reach
+// ---- knife fight bots: roles, throwing, picking their knife back up, dodging, spacing ----
+// rusher: charges in with jukes; flanker: comes in from the far side of a teammate's target (pincer);
+// thrower: keeps 6-10 m off, strafes and throws, only closes to stab if you get on top of it;
+// ambusher: waits crouched by cover on your route and pounces when you come near
+const KN_ROLES = ['rusher', 'flanker', 'thrower', 'ambusher'];
+function knifeRole(b) {
+  if (b.kRole && b.kRoleRound === game.round) return b.kRole;
+  const mates = units.filter(u => u.team === b.team && !u.isPlayer && !u.remote).sort((p, q) => p.idx - q.idx);
+  const k = mates.indexOf(b) + (game.round * 3 + b.team) % 4;
+  b.kRole = KN_ROLES[((k % 4) + 4) % 4]; b.kRoleRound = game.round; b.ambushSpot = null; b.ambushStart = 0; b.knifeGone = false;
+  return b.kRole;
+}
+function botThrowKnife(b, t, D) {
+  const ey = (b.y || 0) + 1.5, d = Math.hypot(t.x - b.x, t.z - b.z), tf = d / 17;
+  // lead the target a little, aim at the chest, with an error that depends on skill
+  const err = D.err * 9 * (1 + d / 10);
+  const ax = t.x + (t.vx || 0) * tf * .7 + gauss() * err, az = t.z + (t.vz || 0) * tf * .7 + gauss() * err, ay = (t.y || 0) + height(t) * .62;
+  const dx = ax - b.x, dz = az - b.z, dh = Math.hypot(dx, dz) || 1;
+  const vy = (ay - ey) / tf + 4.9 * tf;
+  const n = Math.round(tf * 15 / TAU), spin = (n ? n * TAU / tf : .6) * (1 + gauss() * (D.err * 3));
+  spawnThrownKnife(b, [b.x + dx / dh * .4, ey, b.z + dz / dh * .4], [dx / dh * 17, vy, dz / dh * 17], false, spin);
+  b.knifeGone = true; b.goneAt = game.time; b.knifeAnim = 1; b.knifeCD = 1.2; b.throwCD = rand(2.5, 4.5);
+  if (AC) { const s2 = spatial(b.x, b.z), o = outNode(s2.vol * .4, s2.pan, s2.d); const f = nz(o, AC.currentTime, 900, 1.5, .01, .2, 'bandpass', .5); f.frequency.exponentialRampToValueAtTime(2400, AC.currentTime + .18); }
+}
 function knifeBot(b, dt) {
-  const D = DIFF[settings.diff];
-  b.knifeCD = Math.max(0, (b.knifeCD || 0) - dt);
-  const t = b.target || (b.foe && game.time - b.foeT < 6 ? b.foe : null);
-  let mv = null, speed = 0, face = null;
-  if (t && t.alive) {
-    const dx = t.x - b.x, dz = t.z - b.z, d = Math.hypot(dx, dz);
-    face = Math.atan2(dz, dx);
-    if (d > 1.15 || Math.abs((t.y || 0) - (b.y || 0)) > 1) {
-      if (!b.path || game.time - b.pathT > .5) { b.path = findPath(b.x, b.z, t.x, t.z, levelOf(t.y)); b.pi = 0; b.pathT = game.time; }
-      mv = followPath(b) || (d < 4 ? { x: dx / d, z: dz / d } : null);
-      speed = d > 6 ? 5.4 : 4.4;
-      // side-step as you close the last few metres so you're harder to stab
-      if (mv && d < 5) { const j = Math.sin(game.time * 5 + b.seed * 3) * .7, nx = mv.x - mv.z * j, nz = mv.z + mv.x * j, nl = Math.hypot(nx, nz) || 1; mv = { x: nx / nl, z: nz / nl }; }
-      if (mv && d > 3) face = Math.atan2(mv.z, mv.x);
+  const D = DIFF[settings.diff], role = knifeRole(b);
+  b.knifeCD = Math.max(0, (b.knifeCD || 0) - dt); b.throwCD = Math.max(0, (b.throwCD || 0) - dt);
+  if (b.rig && b.rig.knife) b.rig.knife.visible = !b.knifeGone;
+  let mv = null, speed = 0, face = null, crouch = 0;
+  const go = (x, z, L, spd, every) => {
+    if (!b.path || game.time - (b.pathT || 0) > (every || .6)) { b.path = findPath(b.x, b.z, clamp(x, -HX + 1, HX - 1), clamp(z, -HZ + 1, HZ - 1), L); b.pi = 0; b.pathT = game.time; }
+    const m = followPath(b); if (m) { mv = m; speed = spd; } return m;
+  };
+  // dodge a knife coming at you
+  if (!(b.dodgeT > 0)) for (const k of THROWN) {
+    if (k.stuck || k.owner.team === b.team || (k.dodged && k.dodged.has(b))) continue;
+    const rx = b.x - k.x, rz = b.z - k.z, d = Math.hypot(rx, rz), vs = Math.hypot(k.vx, k.vz) || 1;
+    if (d < 9 && (rx * k.vx + rz * k.vz) / (d * vs) > .85) {
+      (k.dodged || (k.dodged = new Set())).add(b);
+      if (Math.random() < (D.err < .03 ? .65 : D.err < .04 ? .4 : .2)) { b.dodgeT = .45; const s2 = Math.random() < .5 ? 1 : -1; b.dodgeDir = { x: -k.vz / vs * s2, z: k.vx / vs * s2 }; }
     }
-    if (d < 1.4 && b.knifeCD <= 0 && Math.abs(angWrap(face - b.ang)) < .45) {
+  }
+  if (b.dodgeT > 0) { b.dodgeT -= dt; moveUnit(b, b.dodgeDir, 5.6, dt); return; }
+  const t = b.target || (b.foe && game.time - b.foeT < 6 ? b.foe : null);
+  const td = t && t.alive ? Math.hypot(t.x - b.x, t.z - b.z) : 1e9, sameFloor = !!t && Math.abs((t.y || 0) - (b.y || 0)) < 1;
+  if (b.knifeGone) {
+    // no knife: back off from anyone close, otherwise go and get it
+    const k = THROWN.find(k => k.owner === b);
+    if (!k || game.time - (b.goneAt || 0) > 15) { if (k) { scene.remove(k.m); THROWN.splice(THROWN.indexOf(k), 1); if (netGame) relay({ t: 'kpick', o: units.indexOf(b) }); } b.knifeGone = false; }
+    else if (t && t.alive && td < 4.5 && sameFloor) { const ax = b.x - t.x, az = b.z - t.z, l = Math.hypot(ax, az) || 1; mv = { x: ax / l, z: az / l }; speed = 5.2; face = Math.atan2(-az, -ax); }
+    else if (k.stuck) {
+      if (Math.hypot(k.x - b.x, k.z - b.z) < 1.1 && Math.abs(k.y - ((b.y || 0) + 1)) < 1.7) {
+        scene.remove(k.m); THROWN.splice(THROWN.indexOf(k), 1); b.knifeGone = false; b.knifeCD = .5; crouch = k.flat ? 1 : 0;
+        if (netGame) relay({ t: 'kpick', o: units.indexOf(b) });
+      } else { go(k.x, k.z, levelOf(k.y), 4.8, 1); if (mv) face = Math.atan2(mv.z, mv.x); }
+    }
+  } else if (t && t.alive) {
+    const dx = t.x - b.x, dz = t.z - b.z;
+    face = Math.atan2(dz, dx);
+    const near = units.filter(e => e.alive && e.team !== b.team && Math.hypot(e.x - b.x, e.z - b.z) < 6).length;
+    const friend = units.some(m => m !== b && m.alive && m.team === b.team && Math.hypot(m.x - b.x, m.z - b.z) < 8);
+    const seen = canSee(b, t);
+    const canThrow = seen && sameFloor && b.throwCD <= 0 && td > 3.5 && td < 13 && !segBlocked(b.x, (b.y || 0) + 1.5, b.z, t.x, (t.y || 0) + 1.2, t.z);
+    if (near >= 2 && !friend) {
+      // two enemies on you and no friend near: fall back toward your team
+      const mate = units.filter(m => m !== b && m.alive && m.team === b.team).sort((p, q) => Math.hypot(p.x - b.x, p.z - b.z) - Math.hypot(q.x - b.x, q.z - b.z))[0];
+      if (mate) { go(mate.x, mate.z, levelOf(mate.y), 5.2); if (!b.calledBack || game.time - b.calledBack > 6) { b.calledBack = game.time; callout(b, 'Two on me, falling back!'); } }
+      if (canThrow && Math.random() < dt * 1.5) botThrowKnife(b, t, D);
+    } else if (role === 'thrower' && td > 2.2) {
+      // hold 6-10 m off, strafe, throw when it's clear
+      const want = td < 6 ? -1 : td > 10 ? 1 : 0, side = Math.sin(game.time * .9 + b.seed * 2) > 0 ? 1 : -1;
+      const ux = dx / td, uz = dz / td, mx = ux * want - uz * side * .9, mz = uz * want + ux * side * .9, ml = Math.hypot(mx, mz) || 1;
+      if (td > 14 || !seen) go(t.x, t.z, levelOf(t.y), 4.6); else if (freeAt(b.x + mx / ml, b.z + mz / ml)) { mv = { x: mx / ml, z: mz / ml }; speed = 3.4; }
+      if (canThrow && Math.random() < dt * 1.6) botThrowKnife(b, t, D);
+    } else if (role === 'ambusher' && td > 7 && game.time - (b.ambushStart || (b.ambushStart = game.time)) < 25) {
+      // wait at cover on their way in; throw if they show up in range
+      if (!b.ambushSpot) {
+        const ax = (b.x + t.x) / 2, az = (b.z + t.z) / 2, cs = boxesNear(ax - 8, az - 8, ax + 8, az + 8).filter(o => o.h > 1.1 && !o.soft && Math.abs(o.y0 - (b.y || 0)) < 1 && o.kind !== 'door'), o = cs.length ? cs[randi(0, cs.length - 1)] : null;
+        b.ambushSpot = o ? { x: o.x < t.x ? o.minx - .6 : o.maxx + .6, z: o.z, L: levelOf(b.y) } : { x: ax, z: az, L: levelOf(b.y) };
+      }
+      if (Math.hypot(b.ambushSpot.x - b.x, b.ambushSpot.z - b.z) > 1) go(b.ambushSpot.x, b.ambushSpot.z, b.ambushSpot.L, 4.2, 1.2); else { crouch = 1; b.path = null; }
+      if (canThrow && td < 11 && Math.random() < dt) botThrowKnife(b, t, D);
+    } else {
+      // rusher and flanker: close in; the flanker swings round to the side away from a teammate already on that target
+      let gx = t.x, gz = t.z;
+      if (role === 'flanker' && td > 4) {
+        const mate = units.find(m => m !== b && m.alive && m.team === b.team && (m.target === t || m.foe === t) && Math.hypot(m.x - t.x, m.z - t.z) < 15);
+        const fx = mate ? t.x - mate.x : -dx, fz = mate ? t.z - mate.z : -dz, fl = Math.hypot(fx, fz) || 1, sd = b.idx % 2 ? 1 : -1;
+        const ox = t.x + (fx / fl) * 2.5 + (-fz / fl) * 5 * sd, oz = t.z + (fz / fl) * 2.5 + (fx / fl) * 5 * sd;
+        if (Math.hypot(ox - b.x, oz - b.z) > 2 && freeAt(ox, oz)) { gx = ox; gz = oz; }
+      }
+      if (td > 1.15 || !sameFloor) {
+        go(gx, gz, levelOf(t.y), td > 6 ? 5.4 : 4.4, .5);
+        if (!mv && td < 4) { mv = { x: dx / td, z: dz / td }; speed = 4.4; }
+        if (mv && td < 5) { const j = Math.sin(game.time * 5 + b.seed * 3) * .7, nx2 = mv.x - mv.z * j, nz2 = mv.z + mv.x * j, nl = Math.hypot(nx2, nz2) || 1; mv = { x: nx2 / nl, z: nz2 / nl }; }
+        if (mv && td > 3) face = Math.atan2(mv.z, mv.x);
+      }
+      // a rusher throws now and then at someone backing off
+      if (role === 'rusher' && canThrow && td > 5 && td < 9 && Math.random() < dt * .25) botThrowKnife(b, t, D);
+    }
+    // stab when in reach
+    if (!b.knifeGone && td < 1.4 && sameFloor && b.knifeCD <= 0 && Math.abs(angWrap(Math.atan2(dz, dx) - b.ang)) < .45) {
       b.knifeCD = rand(.5, .85) * (D.err / .032 * .5 + .5); b.knifeAnim = 1;
-      if (AC) { const s = spatial(b.x, b.z), o = outNode(s.vol * .35, s.pan, s.d); nz(o, AC.currentTime, 1800, .8, .02, .1, 'bandpass', .4); }
+      if (AC) { const s2 = spatial(b.x, b.z), o = outNode(s2.vol * .35, s2.pan, s2.d); nz(o, AC.currentTime, 1800, .8, .02, .1, 'bandpass', .4); }
       const tgt = knifeTarget(b, b.ang, 1.4);
       if (tgt && Math.random() < (D.err < .03 ? .8 : D.err < .04 ? .65 : .5)) knifeHitOn(tgt, b);
     }
   } else {
-    // hunt: head for where the enemy roughly is (footsteps, voices), refreshing the guess every few seconds
+    // hunt: head for where the enemy roughly is, each bot offset so the team fans out
     if (!b.path || game.time - (b.huntT || 0) > 4) {
       b.huntT = game.time;
       let tgt = null, bd = 1e9;
       for (const e of units) if (e.alive && e.team !== b.team) { const d = Math.hypot(e.x - b.x, e.z - b.z) + Math.abs((e.y || 0) - (b.y || 0)) * 4; if (d < bd) { bd = d; tgt = e; } }
-      const g = tgt ? { x: tgt.x + gauss() * 3, z: tgt.z + gauss() * 3, L: levelOf(tgt.y) } : pickGoal(b);
+      const spread = (b.idx % 3 - 1) * 6;
+      const g = tgt ? { x: tgt.x + gauss() * 3 + spread, z: tgt.z + gauss() * 3 - spread, L: levelOf(tgt.y) } : pickGoal(b);
       b.path = findPath(b.x, b.z, clamp(g.x, -HX + 1, HX - 1), clamp(g.z, -HZ + 1, HZ - 1), g.L) || findPath(b.x, b.z, tgt ? tgt.x : g.x, tgt ? tgt.z : g.z, g.L); b.pi = 0;
     }
     mv = followPath(b); speed = 4; if (!mv) b.path = null;
     face = mv ? Math.atan2(mv.z, mv.x) : b.ang;
   }
+  // keep spacing from teammates so the team doesn't clump
+  if (mv) { let sx = 0, sz = 0; for (const m of units) { if (m === b || !m.alive || m.team !== b.team) continue; const ex = b.x - m.x, ez = b.z - m.z, d = Math.hypot(ex, ez); if (d < 2.6 && d > 1e-3) { sx += ex / d * (2.6 - d); sz += ez / d * (2.6 - d); } } if (sx || sz) { const nx2 = mv.x + sx * .8, nz2 = mv.z + sz * .8, nl = Math.hypot(nx2, nz2) || 1; mv = { x: nx2 / nl, z: nz2 / nl }; } }
   moveUnit(b, mv, speed, dt);
-  b.crouch = smooth(b.crouch, 0, 6, dt);
+  b.crouch = smooth(b.crouch, crouch, 6, dt);
   if (face !== null) b.ang = turnTo(b.ang, face, D.turn * 1.3 * dt);
   b.aimPitch = smooth(b.aimPitch, 0, 6, dt);
 }
@@ -5719,7 +6536,8 @@ function animateRig(u, dt) {
   if (sp > .3) { let rel = angWrap(moveAng - aim); if (Math.abs(rel) > Math.PI / 2 + .15) { back = true; rel = angWrap(rel + Math.PI); } legT = aim + clamp(rel, -1.1, 1.1); }
   else if (Math.abs(angWrap(u.legAng - aim)) > .75) legT = aim;
   u.legAng = turnTo(u.legAng, legT, dt * 7);
-  r.root.rotation.order = 'YXZ'; r.root.rotation.y = Math.PI / 2 - u.legAng; r.root.rotation.x = (u.proneK || 0) * 1.5; r.root.position.y += (u.proneK || 0) * .14;
+  r.root.rotation.order = 'YXZ'; r.root.rotation.y = Math.PI / 2 - u.legAng; r.root.rotation.x = (u.proneK || 0) * 1.5 + (u.insRoll || 0) * TAU; r.root.position.y += (u.proneK || 0) * .14;
+  if (u.insRoll) { const a = u.insRoll * TAU, c = .5; r.root.position.y += c * (1 - Math.cos(a)); r.root.position.x -= Math.cos(u.legAng) * c * Math.sin(a); r.root.position.z -= Math.sin(u.legAng) * c * Math.sin(a); }
   // lying down pivots the body forward from the feet, so slide it back to keep the head where the eyes are;
   // your own body also sits a little behind the camera so you look down past your chest at your legs
   { const back = (u.proneK || 0) * 1.45 + (r.self && u.alive ? SELF.back : 0), fx = Math.cos(u.ang), fz = Math.sin(u.ang); r.root.position.x -= fx * back; r.root.position.z -= fz * back; }
@@ -6002,7 +6820,7 @@ function updatePlayer(dt) {
     if (keys.Space && !pl.spaceHeld && u.y <= floor + .01 && !frozen && !prone && !pl.ladder) {
       // moving into it: vault over. Standing still: climb onto it. Nothing there: an ordinary jump.
       const moving = ml > 0 && Math.hypot(u.vx, u.vz) > 1.4;
-      if (!(moving && tryTraverse(u, mx, mz, true)) && !crouching) { u.vy = 3.4; pl.caught = false; pl.stamina = Math.max(0, pl.stamina - .08); }
+      if (!(moving && tryTraverse(u, mx, mz, true)) && !crouching) { u.vy = 3.4; pl.caught = false; pl.stamina = Math.max(0, pl.stamina - .08); sfxCloth(.12); }
     }
     // mid-jump and pushing into something you can get a knee onto: carry on up and over its edge
     if (!pl.trav && ml > 0 && !pl.caught && u.y > floor + .05) {
@@ -6014,7 +6832,7 @@ function updatePlayer(dt) {
       if (u.y <= floor) {
         // landing: the legs soak it up, harder drops bend you further and slow you for a moment
         const impact = -u.vy;
-        if (impact > 2.5) { sndStep(u.x, u.z, true, true); pl.landDip = Math.min(.42, (pl.landDip || 0) + (impact - 2.5) * .045); if (impact > 7) { pl.stagger = Math.min(.9, (impact - 7) * .25 + .3); pl.stamina = Math.max(0, pl.stamina - .25); sndStep(u.x, u.z, true, true); } }
+        if (impact > 2.5) { sndStep(u.x, u.z, true, true); sfxThump(Math.min(.6, impact * .06)); sfxCloth(.12); pl.landDip = Math.min(.42, (pl.landDip || 0) + (impact - 2.5) * .045); if (impact > 7) { pl.stagger = Math.min(.9, (impact - 7) * .25 + .3); pl.stamina = Math.max(0, pl.stamina - .25); sndStep(u.x, u.z, true, true); } }
         u.y = floor; u.vy = 0;
       }
       u.crouch = smooth(u.crouch, crouching ? 1 : 0, 10, dt);
@@ -6080,6 +6898,10 @@ function updatePlayer(dt) {
   const nkA = Math.max(0, -pl.pitch) * (1 - (pl.proneK || 0)), nkF = Math.sin(nkA) * SELF.neckF, nkD = (1 - Math.cos(nkA)) * SELF.neckD;
   camera.position.set(u.x + lx + rtx * bobX - Math.sin(pl.yaw) * nkF, u.y + eyeY(u) + bobY - nkD - (pl.pickDip || 0) - Math.abs(pl.lean) * .05 - (pl.eyeDip || 0) - (pl.landDip || 0), u.z + lz + rtz * bobX - Math.cos(pl.yaw) * nkF);
   pl.landDip = (pl.landDip || 0) * Math.exp(-dt * 5.5);
+  // the small sounds of handling: shouldering for the sights, the bipod legs, getting down and up
+  { const up = pl.ads > .5; if (up !== !!pl.adsWas) { pl.adsWas = up; sfxCloth(up ? .1 : .07); if (up) setTimeout(() => sfxClick(2800, .08), 60); } }
+  { const bp = (pl.bipodK || 0) > .5; if (bp !== !!pl.bipodWas) { pl.bipodWas = bp; sfxClick(bp ? 1600 : 1900, .35); setTimeout(() => sfxClick(bp ? 1500 : 1800, .3), 90); sfxSpring(.06); } }
+  { const pr = (pl.proneK || 0) > .9; if (pr !== !!pl.proneWas) { pl.proneWas = pr; if (pr) { sfxThump(.35); sfxCloth(.2); } else sfxCloth(.22); } }
   const pdip = pl.proneK > 0 && pl.proneK < 1 ? Math.sin(Math.PI * pl.proneK) * .16 : 0;
   const vb = (pl.vib || 0) + (pl.shake || 0) * .012; pl.shake = (pl.shake || 0) * Math.exp(-dt * 5);
   camera.rotation.set(pl.pitch + (pl.fxP || 0) + sy - pl.rk * .06 - pdip + Math.sin(game.time * 97) * vb, pl.yaw + sx + Math.sin(game.time * 83 + 1) * vb * .7, -pl.lean * .14 - fx * .012 * (1 - pl.ads) - (pl.travRoll || 0) + (pl.fxR || 0));
@@ -6229,6 +7051,8 @@ function updateViewmodel(dt) {
   vm.seatK = smooth(vm.seatK || 0, 0, 9, dt); pos.y += vm.seatK * .012;
   // the head does what a real shooter's does: glances down at the mag well, takes the jolt of a seating slap
   let fxP = -.06 * rk - vm.seatK * .006, fxR = .025 * rk;
+  // throwing from prone: roll up onto the left side for the swing, then settle back down
+  if (pl.throwT > 0 && pl.proneK >= 1) { const tk = Math.sin(Math.PI * clamp((1 - pl.throwT / .8) / .75, 0, 1)); fxR -= tk * .2; fxP += tk * .06; }
   // inspection: flashy tricks with the whole gun
   let iX = 0, iY = 0, iZ = 0; vm.inspFree = 0;
   if (pl.inspT > 0 && !pl.knife) {
@@ -6239,6 +7063,15 @@ function updateViewmodel(dt) {
     if (vm.wasFree && r[3] < 1) { vm.seatK = -1.1; sndClick(700, .35); }
     vm.wasFree = r[3] >= 1;
     fxP += vm.inspLift * .25 + Math.sin(iY) * .01; fxR += Math.sin(iZ) * .012;
+  }
+  if (player.ins && pl.insFx) {
+    const g = pl.insFx.gun;
+    if (g === 'low') { pos.y -= .2; pos.x += .03; iX -= .45; }
+    else if (g === 'smash') {
+      // swing the rifle round so the stock leads, drive it into the glass, bring it back
+      const sm = pl.insFx.smash || 0, turn = ease(clamp(sm / .35, 0, 1)) * (1 - ease(clamp((sm - .78) / .22, 0, 1))), thrust = Math.sin(Math.PI * clamp((sm - .38) / .3, 0, 1));
+      iY += 2.9 * turn; iX -= .25 * turn; pos.x -= .1 * turn; pos.y += .06 * turn; pos.z -= .38 * thrust;
+    }
   }
   if (!pl.knife) { pl.fxP = smooth(pl.fxP || 0, fxP, 10, dt); pl.fxR = smooth(pl.fxR || 0, fxR, 10, dt); }
   vm.holder.position.copy(pos);
@@ -6268,7 +7101,7 @@ function updateViewmodel(dt) {
   }
   wSun.position.copy(SUN_DIR).applyQuaternion(_q.copy(camera.quaternion).invert()).multiplyScalar(5);
   $('#zoomLbl').hidden = !(ls && pl.ads > .8);
-  if (ls) $('#zoomLbl').textContent = vm.model.lensKind === 'scope' ? `${(Math.round(pl.zoom * 10) / 10)}× · zeroed at 25 m` : '3× magnifier';
+  if (ls) $('#zoomLbl').textContent = vm.model.lensKind === 'scope' ? `${(Math.round(pl.zoom * 10) / 10)}× · zeroed ${SCOPE_ZERO} m` : '3× magnifier';
 }
 // true optics: the lens shows a narrower-field render whose angular scale is M times the view around it
 // true optics: the lens shows a narrower-field render whose angular scale is M times the view around it
@@ -6291,7 +7124,10 @@ function renderScope() {
   m.lens.visible = m.reticle.visible = m.shadow.visible = !!ls;
   if (!ls) return;
   const f = scopeFov(ls.zoom);
-  if (Math.abs(vm.retAlpha - f.alpha) > f.alpha * .03) { drawReticle(f.alpha); vm.retAlpha = f.alpha; }
+  const live = false;   // the scope shows only its reticle
+  if (live && game.time - (vm.infoT || -9) > .1) { vm.infoT = game.time; vm.info = scopeInfo(); drawReticle(f.alpha, vm.info); vm.retAlpha = f.alpha; vm.retLive = true; }
+  else if (!live && vm.retLive) { vm.retLive = false; drawReticle(f.alpha); vm.retAlpha = f.alpha; }
+  else if (!live && Math.abs(vm.retAlpha - f.alpha) > f.alpha * .03) { drawReticle(f.alpha); vm.retAlpha = f.alpha; }
   m.shadow.material.uniforms.uOff.value.copy(vm.eyeOff);
   scopeCam.position.copy(camera.position); scopeCam.quaternion.copy(camera.quaternion);
   scopeCam.fov = f.fov; scopeCam.aspect = 1; scopeCam.updateProjectionMatrix();
@@ -6365,7 +7201,7 @@ function updateWind(dt) {
 /* ================= round flow ================= */
 function aliveCount(team) { let n = 0; for (const u of units) if (u.team === team && u.alive) n++; return n; }
 function endRound(winner, why, remote) {
-  game.state = 'roundEnd'; game.endT = 4.5; motorOn(false);
+  game.state = 'roundEnd'; game.endT = 4.5; motorOn(false); sfxHorn(.45, .35); setTimeout(() => sfxHorn(.45, .35), 600);
   if (winner >= 0 && !remote) game.score[winner]++;
   $('#sb').textContent = game.score[0]; $('#sr').textContent = game.score[1];
   const over = game.score[0] >= WIN_ROUNDS || game.score[1] >= WIN_ROUNDS;
@@ -6397,10 +7233,10 @@ let last = performance.now(), menuAng = 0, worldReady = false;
 function frame(now, bg) {
   if (!bg) requestAnimationFrame(frame);
   const dt = Math.min(.05, Math.max(0, (now - last) / 1000)); last = now;
-  soundsThisFrame = 0;
+  soundsThisFrame = 0; updateListener();
   skyU.uTime.value += dt; grassU.uTime.value += dt;
   updateWind(dt); updateFlags(skyU.uTime.value);
-  for (const p of puffs) if (p.m.visible) { p.t -= dt; const k = 1 - p.t / p.life; p.m.scale.setScalar(p.s * (1 + k * 3)); p.m.position.y += p.vy * dt; p.m.material.opacity = .7 * (1 - k); if (p.t <= 0) p.m.visible = false; }
+  for (const p of puffs) if (p.m.visible) { p.t -= dt; const k = 1 - p.t / p.life; p.m.scale.setScalar(p.s * (1 + k * 3)); p.m.position.y += p.vy * dt; if (p.vx || p.vz) { p.m.position.x += p.vx * dt; p.m.position.z += p.vz * dt; p.vx *= Math.exp(-dt * 1.5); p.vz *= Math.exp(-dt * 1.5); } p.m.material.opacity = .7 * (1 - k); if (p.t <= 0) p.m.visible = false; }
   if (game.state === 'menu' || game.state === 'over') {
     menuAng += dt * .04;
     camera.position.set(Math.cos(menuAng) * 30, 7 + Math.sin(menuAng * 1.3) * 2, Math.sin(menuAng) * 20);
@@ -6417,9 +7253,11 @@ function frame(now, bg) {
     if (cur !== prev && cur > 0) announce(String(cur), `Round ${game.round}`, 'var(--fg)', .9);
     if (game.cdT <= 0) { game.state = 'live'; announce('GAME ON', game.round === 1 ? 'Hold right-click or F to aim · 1 / 2 switch weapons · 3 knife · X inspect' : null, 'var(--rag)', game.round === 1 ? 2.6 : 1.1); }
   }
+  updateInsertion(dt);
   if (game.state === 'live' || game.state === 'roundEnd') {
     for (const u of units) {
       if (u.isPlayer) continue;
+      if (u.ins && !u.remote && !u.puppet) { if (u.alive) updateInsUnit(u, dt); else u.ins = null; continue; }
       if (u.puppet) { netFollow(u, dt); continue; }
       if (u.remote) { if (u.alive) netFollow(u, dt); else updateOut(u, dt); continue; }
       if (!u.alive) updateOut(u, dt);
@@ -6427,7 +7265,7 @@ function frame(now, bg) {
       else { u.vx *= .9; u.vz *= .9; u.aimPitch = smooth(u.aimPitch, -.25, 3, dt); }
     }
   }
-  updatePlayer(dt);
+  if (player.ins && player.alive) { updateInsUnit(player, dt); if (player.ins) insPlayerCamera(); else updatePlayer(dt); } else updatePlayer(dt);
   if (!player.alive) updateSpectator(dt);
   playerSpot(dt);
   updateBBs(dt); updateRange(dt); updateGrenades(dt); updateDoors(dt); updateThrownKnives(dt); updateWorldMags(dt);
@@ -7038,7 +7876,7 @@ function onRelay(from, d) {
   const now = performance.now();
   switch (d.t) {
     case 'st': { const u = netUnitFor(from); if (u && u.remote) u.net = { ...d, at: now }; break; }
-    case 'bots': if (!net.host) for (const e of d.b) { const u = units[e[0]]; if (u && u.puppet) u.net = { x: e[1], z: e[2], a: e[3], p: e[4], c: e[5], vx: e[6], vz: e[7], w: e[8], r: e[9], dr: e[10], tg: e[11], y: e[12] || 0, pk: e[13] || 0, lx: e[14] || 0, lz: e[15] || 0, at: now }; } break;
+    case 'bots': if (!net.host) for (const e of d.b) { const u = units[e[0]]; if (u && u.puppet) u.net = { x: e[1], z: e[2], a: e[3], p: e[4], c: e[5], vx: e[6], vz: e[7], w: e[8], r: e[9], dr: e[10], tg: e[11], y: e[12] || 0, pk: e[13] || 0, lx: e[14] || 0, lz: e[15] || 0, ir: e[16] || 0, at: now }; } break;
     case 'shot': {
       const u = units[d.s], G = LOADOUTS[d.g]; if (!u || !G || !Array.isArray(d.d)) break;
       for (const v of d.d) spawnBB(u, G, d.o[0], d.o[1], d.o[2], v[0], v[1], v[2], !!d.tr);
@@ -7046,11 +7884,13 @@ function onRelay(from, d) {
       break;
     }
     case 'breach': { const dr = doors[d.i]; if (dr) breachDoor(dr, d.p, d.d); break; }
+    case 'kpick': { const o = units[d.o]; const k = THROWN.find(k => k.owner === o); if (k) { scene.remove(k.m); THROWN.splice(THROWN.indexOf(k), 1); } break; }
+    case 'krecall': { const o = units[d.o]; const k = THROWN.find(k => k.owner === o && !k.recall); if (k) startRecall(k, true); break; }
     case 'kthrow': { const o = units[d.o]; if (o && Array.isArray(d.p)) spawnThrownKnife(o, d.p, d.v, true, d.s); break; }
     case 'hitclaim': {
       // a player's game saw their BB hit someone: the host applies it (a BB already in the air still counts if they were just hit)
       if (!net.host) break; const v = units[d.v], s2 = units[d.s];
-      if (v && s2 && v.alive && v.team !== s2.team && (s2.alive || game.time - (s2.hitT || -9) < 1.5) && d.d < 150) netHit(v, s2, d.d);
+      if (v && s2 && v.team !== s2.team && (d.self || ((s2.alive || game.time - (s2.hitT || -9) < 1.5) && d.d < 150))) { if (v.alive) netHit(v, s2, d.d); else if (d.self) relay({ t: 'hit', v: d.v, s: d.s, d: d.d }); }
       break;
     }
     case 'knife': { if (!net.host) break; const v = units[d.v], s2 = units[d.s]; if (v && s2 && v.alive && s2.alive && Math.hypot(v.x - s2.x, v.z - s2.z) < 2.2) netHit(v, s2, Math.hypot(v.x - s2.x, v.z - s2.z)); break; }
@@ -7071,7 +7911,7 @@ function netFollow(u, dt) {
   const ex = Math.min((performance.now() - s.at) / 1000, .25);
   const tx = s.x + s.vx * ex, tz = s.z + s.vz * ex, k = Math.min(1, dt * 10);
   if (Math.hypot(tx - u.x, tz - u.z) > 3) { u.x = tx; u.z = tz; } else { u.x += (tx - u.x) * k; u.z += (tz - u.z) * k; }
-  u.vx = s.vx; u.vz = s.vz; u.y = s.y || 0; u.proneK = s.pk || 0;
+  u.vx = s.vx; u.vz = s.vz; u.y = s.y || 0; u.proneK = s.pk || 0; u.insRoll = s.ir || 0;
   u.ang = turnTo(u.ang, s.a, dt * 14); u.aimPitch = smooth(u.aimPitch, s.p, 10, dt);
   u.crouch = smooth(u.crouch, s.c, 10, dt); u.leanX = s.lx || 0; u.leanZ = s.lz || 0;
   u.weapon = s.w || 0; u.reloadTotal = 1; u.reloading = s.r > 0 ? 1 - s.r : 0; u.drawT = s.dr || 0; u.target = s.tg ? true : null;
@@ -7081,14 +7921,14 @@ function netTick(dt) {
   net.sendT -= dt;
   if (net.sendT <= 0) {
     net.sendT = .05;
-    if (player.alive) relay({ t: 'st', pk: r2(pl.proneK || 0), x: r2(player.x), y: r2(player.y), z: r2(player.z), a: r3(player.ang), p: r3(pl.pitch), c: r2(player.crouch), lx: r2(player.leanX), lz: r2(player.leanZ), vx: r2(player.vx), vz: r2(player.vz), w: slot, r: pl.reloading > 0 ? r2(1 - pl.reloading / pl.reloadT) : 0, dr: r2(pl.swapT), tg: pl.ads > .3 ? 1 : 0 });
+    if (player.alive) relay({ t: 'st', ir: r2(player.insRoll || 0), pk: r2(pl.proneK || 0), x: r2(player.x), y: r2(player.y), z: r2(player.z), a: r3(player.ang), p: r3(pl.pitch), c: r2(player.crouch), lx: r2(player.leanX), lz: r2(player.leanZ), vx: r2(player.vx), vz: r2(player.vz), w: slot, r: pl.reloading > 0 ? r2(1 - pl.reloading / pl.reloadT) : 0, dr: r2(pl.swapT), tg: pl.ads > .3 ? 1 : 0 });
   }
   if (net.host) {
     net.botT -= dt;
     if (net.botT <= 0) {
       net.botT = .066;
       const b = [];
-      units.forEach((u, i) => { if (!u.isPlayer && !u.remote) b.push([i, r2(u.x), r2(u.z), r3(u.ang), r3(u.aimPitch), r2(u.crouch), r2(u.vx), r2(u.vz), u.weapon | 0, u.reloading > 0 ? r2(1 - u.reloading / u.reloadTotal) : 0, r2(u.drawT || 0), u.target ? 1 : 0, r2(u.y || 0), r2(u.proneK || 0), r2(u.leanX || 0), r2(u.leanZ || 0)]); });
+      units.forEach((u, i) => { if (!u.isPlayer && !u.remote) b.push([i, r2(u.x), r2(u.z), r3(u.ang), r3(u.aimPitch), r2(u.crouch), r2(u.vx), r2(u.vz), u.weapon | 0, u.reloading > 0 ? r2(1 - u.reloading / u.reloadTotal) : 0, r2(u.drawT || 0), u.target ? 1 : 0, r2(u.y || 0), r2(u.proneK || 0), r2(u.leanX || 0), r2(u.leanZ || 0), r2(u.insRoll || 0)]); });
       if (b.length) relay({ t: 'bots', b });
     }
   }
@@ -7134,6 +7974,7 @@ function netAbort(msg) {
 }
 $('#netUrl').value = store.get('server') || defaultServer();
 $('#netConnect').addEventListener('click', () => netConnect());
+document.addEventListener('click', e => { if (AC && !playing() && e.target.closest('button')) { const t = AC.currentTime, o = outNode(.12, 0, 0); nz(o, t, 2400, 6, .0008, .02, 'bandpass', .6); } }, true);
 renderFriends();
 $('#copyCode').addEventListener('click', () => { const t = $('#myCode').textContent; (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(() => friendMsg('Copied ' + t), () => friendMsg('Your code is ' + t)); });
 $('#friendAdd').addEventListener('click', () => sendFriendReq($('#friendCode').value));
