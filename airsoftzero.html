@@ -1015,6 +1015,7 @@ function indoorShell(H) {
   addBox(0, 0, HX * 2 + 1, HZ * 2 + 1, H + .25, 'ceiling', H);
 }
 let HX = 36, HZ = 22, curField = 'standard';
+const DECOR_TREES = [];   // the treeline outside the field: not colliders, but vehicles steer around them
 const LOW_H = 1.3;
 const boxes = [], landmarks = [];
 function addBox(x, z, w, d, h, kind, y0) { const b = { x, z, w, d, h, kind, y0: y0 || 0, soft: kind === 'bush', minx: x - w / 2, maxx: x + w / 2, minz: z - d / 2, maxz: z + d / 2, q: 0 }; boxes.push(b); return b; }
@@ -1947,7 +1948,7 @@ function loadMap(id, field) {
   if (MAPS[id].field) field = MAPS[id].field;
   field = FIELDS[field] ? field : (FIELDS[settings.field] ? settings.field : 'large');
   const F = FIELDS[field];
-  curMap = id; curField = field; HX = F.hx; HZ = F.hz; ROUND_TIME = F.time;
+  curMap = id; curField = field; HX = F.hx; HZ = F.hz; ROUND_TIME = F.time; DECOR_TREES.length = 0;
   if (typeof clearInsertion === 'function' && units) clearInsertion();
   TOWER.exitZ = null; boxes.length = 0; landmarks.length = 0; flags.length = 0; ladders.length = 0; lamps.length = 0; doors.length = 0; stairs.length = 0;
   MAPS[id].layout();
@@ -2210,10 +2211,11 @@ function buildWorld(th, key) {
   }
   // treeline
   if (th.trees === 'palm') {
-    for (let i = 0, n = Math.round(th.treeN * Math.sqrt(HX / 36)); i < n; i++) { let x, z; do { x = rand(-HX - 44, HX + 44); z = rand(-HZ - 38, HZ + 38); } while (Math.abs(x) < HX + 6 && Math.abs(z) < HZ + 6); palm(x, z, rand(1, 1.3)); }
+    for (let i = 0, n = Math.round(th.treeN * Math.sqrt(HX / 36)); i < n; i++) { let x, z; do { x = rand(-HX - 44, HX + 44); z = rand(-HZ - 38, HZ + 38); } while (Math.abs(x) < HX + 6 && Math.abs(z) < HZ + 6); const ps = rand(1, 1.3); palm(x, z, ps); DECOR_TREES.push({ x, z, r: .35 * ps, cr: 2.6 * ps, h: 9 * ps }); }
   } else {
     const trees = [];
     for (let i = 0, n = Math.round(th.treeN * Math.sqrt(HX / 36)); i < n; i++) { let x, z; do { x = rand(-HX - 74, HX + 74); z = rand(-HZ - 58, HZ + 58); } while (Math.abs(x) < HX + 6 && Math.abs(z) < HZ + 6); trees.push({ x, z, s: rand(.8, 1.7), r: Math.random() * TAU }); }
+    for (const t of trees) DECOR_TREES.push({ x: t.x, z: t.z, r: .5 * t.s, cr: 2.4 * t.s, h: 12 * t.s });
     const trunkMesh = new THREE.InstancedMesh(new THREE.CylinderGeometry(.18, .32, 1, 7), std({ color: 0x4a3828, roughness: 1 }), trees.length);
     const layers = [0, 1, 2, 3].map(k => new THREE.InstancedMesh(coneGeos[k], std({ color: 0xffffff, roughness: .95, vertexColors: true }), trees.length));
     const cardLayers = [0, 1, 2, 3].map(k => { const L = new THREE.InstancedMesh(cardGeos[k], std({ map: needleTex(), alphaTest: .45, side: THREE.DoubleSide, roughness: 1, color: 0xffffff }), trees.length); L.castShadow = false; return L; });
@@ -2467,6 +2469,7 @@ function collide(u) {
   // the eliminated can leave the field (indoors, out through the exit door to the dead zone)
   const ex = u.alive || u.isPlayer ? .4 : -5.5;
   u.x = clamp(u.x, -HX + ex, HX - ex); u.z = clamp(u.z, -HZ + .4, HZ - .4);
+  if (INS.vehs.length) insVehPush(u);
 }
 // spawn formation: up to 8 abreast, extra rows behind
 // each round every team starts somewhere new on its own half (and on a random floor of a building); seeded so every
@@ -3939,7 +3942,7 @@ function setupMatch() {
 // Outdoors each team arrives by helicopter (jump from the door and roll) or truck (hop off the tailgate). Indoors each
 // team rappels down its side of the building: the first two on the ropes smash a window each with their stocks and swing
 // in, the rest follow. No countdown; the round is live from the start. Every client builds the same thing from the seed.
-const INS = { vehs: [], ropes: [], panes: [], shards: [] };
+const INS = { vehs: [], ropes: [], panes: [], shards: [], spots: [], frLines: [] };
 const INS_MAT = {};
 function insMats() {
   if (INS_MAT.body) return INS_MAT;
@@ -3956,12 +3959,44 @@ function insMats() {
   const wc = mkCanvas(64, 64), wx = wc.getContext('2d'); wx.fillStyle = '#6b4a2c'; wx.fillRect(0, 0, 64, 64); for (let i = 0; i < 40; i++) { wx.fillStyle = `rgba(30,18,8,${Math.random() * .3})`; wx.fillRect(0, Math.random() * 64, 64, 1); }
   const wt = new THREE.CanvasTexture(wc);
   Object.assign(INS_MAT, {
-    body: m(0x2c2c2e, .62, .15, { map: pt }), dark: m(0x0c0c0d, .75, .2), trim: m(0x232427, .5, .5), glass: m(0x0d1418, .25, .3, { transparent: true, opacity: .82 }),
+    body: m(0x2c2c2e, .62, .15, { map: pt, side: THREE.DoubleSide }), dark: m(0x0c0c0d, .75, .2), trim: m(0x232427, .5, .5), glass: m(0x0d1418, .25, .3, { transparent: true, opacity: .5, depthWrite: false }),
     rotor: m(0x0e0e0f, .6, .3), tire: m(0x111111, .95), rim: m(0x2a2b2d, .45, .6), canvas: m(0x1f201d, .95), steel: m(0x4e5256, .35, .8), seat: m(0x26282a, .9),
     wood: m(0xffffff, .85, 0, { map: wt }), red: m(0xff2a1a, .4, 0, { emissive: 0xff2010, emissiveIntensity: 1.2 }), green: m(0x22ff55, .4, 0, { emissive: 0x18ff40, emissiveIntensity: 1.2 }),
     lamp: m(0xfff4d8, .2, 0, { emissive: 0xfff0c8, emissiveIntensity: 1.5 }), tail: m(0xb01010, .3, 0, { emissive: 0x700808, emissiveIntensity: .8 }), olive: m(0x2a2d22, .8),
     pane: new THREE.MeshStandardMaterial({ color: 0xbfd6e0, roughness: .05, metalness: .1, transparent: true, opacity: .28, side: THREE.DoubleSide }), shard: new THREE.MeshStandardMaterial({ color: 0xd8ecf4, roughness: .05, transparent: true, opacity: .6, side: THREE.DoubleSide }),
     rope: new THREE.LineBasicMaterial({ color: 0x2a2620 }), skin: m(0x7a5a44, .8)
+  });
+  // interiors: quilted sound-proofing, tread-plate floor, glass cockpit screens, truck gauges, cargo net
+  const tex = (w, h, draw) => { const c = mkCanvas(w, h), x = c.getContext('2d'); draw(x, w, h); const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+  const quilt = tex(128, 128, (x, w, h) => { x.fillStyle = '#5d5a47'; x.fillRect(0, 0, w, h); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) { const g = x.createRadialGradient(i * 32 + 16, j * 32 + 16, 2, i * 32 + 16, j * 32 + 16, 22); g.addColorStop(0, 'rgba(255,250,220,.16)'); g.addColorStop(1, 'rgba(0,0,0,.22)'); x.fillStyle = g; x.fillRect(i * 32, j * 32, 32, 32); } x.strokeStyle = 'rgba(25,24,18,.8)'; x.lineWidth = 1.5; for (let k = -128; k < 256; k += 32) { x.beginPath(); x.moveTo(k, 0); x.lineTo(k + 128, 128); x.stroke(); x.beginPath(); x.moveTo(k + 128, 0); x.lineTo(k, 128); x.stroke(); } });
+  quilt.repeat.set(3, 2);
+  const tread = tex(64, 64, (x, w, h) => { x.fillStyle = '#4a4d50'; x.fillRect(0, 0, w, h); for (let i = 0; i < 8; i++) for (let j = 0; j < 8; j++) { x.save(); x.translate(i * 8 + 4, j * 8 + 4); x.rotate((i + j) % 2 ? .78 : -.78); x.fillStyle = 'rgba(160,165,170,.55)'; x.fillRect(-3, -.8, 6, 1.6); x.restore(); } for (let k = 0; k < 120; k++) { x.fillStyle = `rgba(0,0,0,${Math.random() * .2})`; x.fillRect(Math.random() * 64, Math.random() * 64, 2, 2); } });
+  tread.repeat.set(5, 3);
+  const mfd = tex(512, 128, (x) => {
+    x.fillStyle = '#0c0d0e'; x.fillRect(0, 0, 512, 128);
+    for (let i = 0; i < 4; i++) {
+      const ox = 12 + i * 126; x.fillStyle = '#1b1d1f'; x.fillRect(ox - 6, 6, 114, 116); x.fillStyle = '#020604'; x.fillRect(ox + 4, 14, 94, 86);
+      for (let b = 0; b < 6; b++) { x.fillStyle = '#3a3d40'; x.fillRect(ox - 4, 18 + b * 14, 6, 8); x.fillRect(ox + 100, 18 + b * 14, 6, 8); }
+      x.strokeStyle = i === 1 ? '#ffb040' : '#38ff6a'; x.fillStyle = x.strokeStyle; x.lineWidth = 1.5; x.font = '9px monospace';
+      if (i === 0 || i === 3) { const cx = ox + 51, cy = 57; x.fillStyle = '#0e3a6a'; x.fillRect(ox + 4, 14, 94, 43); x.fillStyle = '#4a3418'; x.fillRect(ox + 4, 57, 94, 43); x.strokeStyle = '#e8ffe8'; for (let k = -2; k <= 2; k++) { x.beginPath(); x.moveTo(cx - 12, cy + k * 9); x.lineTo(cx + 12, cy + k * 9); x.stroke(); } x.strokeStyle = '#ffd040'; x.beginPath(); x.moveTo(cx - 26, cy); x.lineTo(cx - 8, cy); x.lineTo(cx, cy + 6); x.lineTo(cx + 8, cy); x.lineTo(cx + 26, cy); x.stroke(); x.fillStyle = '#e8ffe8'; x.fillText('120', ox + 6, 26); x.fillText('450', ox + 74, 26); }
+      else if (i === 1) { for (let k = 0; k < 4; k++) { x.strokeRect(ox + 10 + k * 22, 30, 12, 60); x.fillRect(ox + 10 + k * 22, 30 + 60 - (30 + k * 8), 12, 30 + k * 8); } x.fillText('TQ  NR  T4  NG', ox + 8, 24); }
+      else { x.beginPath(); x.arc(ox + 51, 57, 36, 0, TAU); x.stroke(); x.beginPath(); x.arc(ox + 51, 57, 18, 0, TAU); x.stroke(); for (let k = 0; k < 6; k++) x.fillRect(ox + 20 + Math.random() * 60, 25 + Math.random() * 60, 3, 3); x.fillText('N', ox + 48, 18); }
+    }
+  });
+  const gauge = tex(256, 64, (x) => {
+    x.fillStyle = '#121314'; x.fillRect(0, 0, 256, 64);
+    for (let i = 0; i < 5; i++) { const cx = 28 + i * 50, r = i === 2 ? 24 : 18; x.fillStyle = '#050505'; x.beginPath(); x.arc(cx, 32, r, 0, TAU); x.fill(); x.strokeStyle = '#d8d8c8'; x.lineWidth = 1; for (let k = 0; k < 9; k++) { const a = Math.PI * .75 + k / 8 * Math.PI * 1.5; x.beginPath(); x.moveTo(cx + Math.cos(a) * r * .75, 32 + Math.sin(a) * r * .75); x.lineTo(cx + Math.cos(a) * r * .95, 32 + Math.sin(a) * r * .95); x.stroke(); } const a = Math.PI * (.9 + i * .25); x.strokeStyle = '#ff7020'; x.lineWidth = 2; x.beginPath(); x.moveTo(cx, 32); x.lineTo(cx + Math.cos(a) * r * .8, 32 + Math.sin(a) * r * .8); x.stroke(); }
+    x.fillStyle = '#30ff50'; x.fillRect(120, 58, 4, 3); x.fillStyle = '#ff3020'; x.fillRect(132, 58, 4, 3);
+  });
+  const net = tex(64, 64, (x) => { x.clearRect(0, 0, 64, 64); x.strokeStyle = 'rgba(40,42,32,1)'; x.lineWidth = 3; x.strokeRect(0, 0, 64, 64); x.beginPath(); x.moveTo(32, 0); x.lineTo(32, 64); x.moveTo(0, 32); x.lineTo(64, 32); x.stroke(); });
+  net.repeat.set(6, 3);
+  Object.assign(INS_MAT, {
+    quilt: m(0xffffff, .95, 0, { map: quilt, side: THREE.DoubleSide }), tread: m(0xffffff, .55, .6, { map: tread }),
+    mfd: m(0xffffff, .3, 0, { map: mfd, emissive: 0xffffff, emissiveMap: mfd, emissiveIntensity: .85 }), gauge: m(0xffffff, .4, 0, { map: gauge, emissive: 0xffffff, emissiveMap: gauge, emissiveIntensity: .35 }),
+    net: m(0xffffff, 1, 0, { map: net, transparent: true, alphaTest: .4, side: THREE.DoubleSide }),
+    extRed: m(0x9a1810, .45, .2), dome: m(0xff3020, .4, 0, { emissive: 0xff2010, emissiveIntensity: .7 }), warm: m(0xffe0a0, .3, 0, { emissive: 0xffc870, emissiveIntensity: 1.1 }),
+    strap: m(0x3b3d2e, .95), sling: m(0x5a2620, .9), visor: m(0x101418, .1, .6), tube: m(0x9a9ea2, .35, .8), led: m(0x30ff60, .3, 0, { emissive: 0x30ff60, emissiveIntensity: 1.4 }),
+    bag: m(0x3c4030, .95), khaki: m(0x6d6650, .9)
   });
   return INS_MAT;
 }
@@ -3975,15 +4010,38 @@ function heliMesh() {
   // belly pan under the cabin floor, running forward into the nose
   prof([[-1.7, -.35], [2.2, -.35], [3.2, -.05], [3.6, .45], [2.4, .45], [-1.7, .0]], 1.9, 0, M.body);
   // cockpit: nose cone and roof, with the windows set in
-  prof([[1.45, .0], [2.4, .0], [3.55, .45], [3.4, .95], [2.7, 1.55], [1.45, 1.75]], 1.86, 0, M.body, .1);
-  B(.1, 1.75, 1.9, M.body, 1.45, .88, 0);                                          // cockpit back wall / door post
+  // cockpit shell, hollow: the side skins with the door windows cut out, the nose deck, the roof
+  const sideSkin = () => { const P = [[1.45, .0], [2.4, .0], [3.55, .45], [3.4, .95], [2.7, 1.55], [1.45, 1.75]], sh = new THREE.Shape(); sh.moveTo(P[0][0], P[0][1]); for (let i = 1; i < P.length; i++) sh.lineTo(P[i][0], P[i][1]); sh.closePath();
+    const h = new THREE.Path(); h.moveTo(1.66, .79); h.lineTo(2.76, .79); h.lineTo(2.76, 1.33); h.lineTo(1.66, 1.33); h.closePath(); sh.holes.push(h);
+    const h2 = new THREE.Path(); h2.moveTo(2.82, .4); h2.lineTo(3.22, .48); h2.lineTo(3.1, .74); h2.lineTo(2.8, .7); h2.closePath(); sh.holes.push(h2); return sh; };
+  for (const z of [-1, 1]) { const geo = new THREE.ExtrudeGeometry(sideSkin(), { depth: .05, bevelEnabled: false }); geo.translate(0, 0, -.025); add(geo, M.body, 0, 0, z * .95); }
+  B(.07, .54, 1.92, M.body, 3.47, .7, 0, null, 0, 0, .29); B(1.3, .07, 1.92, M.body, 2.07, 1.66, 0, null, 0, 0, -.16);
+  for (const z of [-1, 1]) B(.1, 1.75, .28, M.body, 1.45, .88, z * .82);          // door posts; the cockpit is open to the cabin
+  B(.1, .25, 1.9, M.body, 1.45, 1.62, 0);
   for (const z of [-1, 1]) { B(1.1, .55, .04, M.glass, 2.2, 1.05, z * .97); B(.45, .4, .04, M.glass, 3.0, .55, z * .9, null, 0, 0, -.5); }   // side and chin windows
   B(.05, .62, .82, M.glass, 3.14, 1.18, .45, null, 0, -.15, -.72); B(.05, .62, .82, M.glass, 3.14, 1.18, -.45, null, 0, .15, -.72);         // split windscreen
   B(.06, .64, .06, M.trim, 3.15, 1.18, 0, null, 0, 0, -.72);
-  B(.5, .22, 1.5, M.dark, 2.65, .72, 0, null, 0, 0, -.3);                          // instrument panel and glareshield
+  // instrument panel: four glass-cockpit displays under the glareshield, a centre console of radios, the overhead switches
+  B(.5, .22, 1.5, M.dark, 2.65, .98, 0, null, 0, 0, -.3);                          // glareshield
+  const pnl = new THREE.Mesh(new THREE.PlaneGeometry(1.56, .39), M.mfd); pnl.position.set(2.5, .78, 0); pnl.rotation.set(0, -Math.PI / 2, -.12); g.add(pnl);
+  B(.08, .44, 1.6, M.dark, 2.54, .78, 0, null, 0, 0, -.12);
+  B(.75, .34, .3, M.dark, 2.2, .2, 0); const cons = new THREE.Mesh(new THREE.PlaneGeometry(.3, .7), M.gauge); cons.rotation.set(-Math.PI / 2, 0, Math.PI / 2); cons.position.set(2.2, .375, 0); g.add(cons);
+  B(.6, .06, .5, M.dark, 1.95, 1.6, 0); for (let k = 0; k < 10; k++) add(new THREE.SphereGeometry(.012, 5, 4), k % 3 ? M.steel : M.led, 1.75 + (k % 5) * .1, 1.565, -.12 + Math.floor(k / 5) * .24);
+  B(.04, .04, .3, M.trim, 3.0, 1.38, 0);                                              // magnetic compass on the frame
   for (const z of [-.45, .45]) {
-    B(.5, .1, .5, M.seat, 2.05, .38, z); B(.1, .7, .5, M.seat, 1.78, .7, z);       // pilot seats
-    add(new THREE.SphereGeometry(.13, 10, 8), M.dark, 2.08, 1.18, z); B(.32, .45, .36, M.olive, 2.02, .78, z);   // pilots (helmets, flight suits)
+    // armoured crew seats with side wings, five-point harness
+    B(.5, .1, .5, M.seat, 2.0, .38, z); B(.1, .75, .52, M.seat, 1.74, .76, z, null, 0, 0, .12);
+    for (const w of [-1, 1]) B(.4, .55, .04, M.trim, 1.84, .66, z + w * .27);
+    for (const w of [-1, 1]) B(.03, .55, .05, M.strap, 1.82, .82, z + w * .1, null, 0, 0, .12);
+    // the cyclic between the knees, the collective by the left hand, pedals
+    C(.016, .016, .5, M.dark, 2.3, .52, z, null, 0, 0, -.25); B(.05, .1, .05, M.dark, 2.24, .78, z);
+    C(.018, .018, .55, M.dark, 2.08, .42, z - .3, null, 0, 0, 1.2); B(.12, .06, .06, M.dark, 2.32, .5, z - .3);
+    for (const w of [-1, 1]) B(.06, .14, .09, M.steel, 2.85, .42, z + w * .12, null, 0, 0, .4);
+    // pilots: flight suits, helmets with visors down and NVG mounts, hands on the controls
+    B(.34, .5, .38, M.olive, 1.94, .74, z); B(.46, .16, .34, M.olive, 2.2, .5, z); B(.4, .12, .12, M.olive, 2.55, .38, z - .1); B(.4, .12, .12, M.olive, 2.55, .38, z + .1);
+    add(new THREE.SphereGeometry(.135, 12, 10), M.dark, 1.97, 1.16, z); add(new THREE.SphereGeometry(.137, 12, 10, -Math.PI / 2.6, Math.PI / 1.3, Math.PI / 2.4, Math.PI / 3.6), M.visor, 1.97, 1.16, z, null, 0, -Math.PI / 2);
+    B(.06, .05, .08, M.trim, 2.1, 1.24, z); B(.07, .16, .08, M.olive, 2.12, .9, z + .18, null, 0, 0, -.7); B(.07, .16, .08, M.olive, 2.12, .9, z - .18, null, 0, 0, -.7);
+    C(.006, .006, .5, M.dark, 1.9, 1.0, z + .14, null, .4);   // comms lead
   }
   // cabin: floor, roof, rear wall; the sliding doors pushed back along the rear panels, door frames
   B(3.2, .12, 1.98, M.dark, 0, 0, 0);
@@ -3996,6 +4054,26 @@ function heliMesh() {
     B(.35, .05, .2, M.steel, .2, -.42, z * .9); C(.025, .025, .38, M.steel, .2, -.25, z * .9);            // boarding step
   }
   B(.45, .35, 1.8, M.seat, -1.38, .25, 0); B(.1, .55, 1.8, M.seat, -1.55, .7, 0);   // troop bench on the rear wall
+  // cabin interior: tread-plate floor with tie-down rings, quilted sound-proofing on the walls and roof, frame ribs
+  const fl = new THREE.Mesh(new THREE.PlaneGeometry(3.1, 1.9), M.tread); fl.rotation.x = -Math.PI / 2; fl.position.set(0, .062, 0); g.add(fl);
+  for (let i = 0; i < 5; i++) for (const z of [-.75, 0, .75]) add(new THREE.TorusGeometry(.035, .008, 5, 10), M.steel, -1.2 + i * .62, .07, z, null, Math.PI / 2);
+  const qr = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 1.9), M.quilt); qr.rotation.x = Math.PI / 2; qr.position.set(-.1, 1.52, 0); g.add(qr);
+  const qw = new THREE.Mesh(new THREE.PlaneGeometry(1.9, 1.5), M.quilt); qw.rotation.y = Math.PI / 2; qw.position.set(-1.6, .8, 0); g.add(qw);
+  for (const x of [-1.0, -.2, .6]) { B(.06, .07, 1.92, M.trim, x, 1.48, 0); for (const z of [-1, 1]) B(.06, 1.45, .05, M.trim, x, .78, z * .93); }
+  B(3.1, .05, .06, M.tube, -.1, 1.44, -.5); B(3.1, .05, .06, M.tube, -.1, 1.44, .5);   // overhead grab rails
+  for (let i = 0; i < 6; i++) for (const z of [-.5, .5]) { B(.03, .22, .025, M.strap, -1.25 + i * .5, 1.32, z); add(new THREE.TorusGeometry(.04, .008, 5, 8), M.strap, -1.25 + i * .5, 1.2, z, null, 0, Math.PI / 2); }
+  // outward-facing troop seats down the middle: tube frames, red canvas slings, harness straps
+  for (const x of [-.9, -.35, .2, .75]) for (const sz of [-1, 1]) {
+    B(.44, .04, .38, M.sling, x, .44, sz * .38); B(.44, .5, .03, M.sling, x, .74, sz * .17);
+    for (const dx of [-.21, .21]) { C(.014, .014, .44, M.tube, x + dx, .22, sz * .55); C(.014, .014, .95, M.tube, x + dx, .5, sz * .17); }
+    B(.03, .45, .03, M.strap, x - .08, .74, sz * .19); B(.03, .45, .03, M.strap, x + .08, .74, sz * .19);
+  }
+  // intercom boxes with coiled leads and headsets, red dome lights, fire extinguisher, medic bag, the hoist control
+  for (const x of [-.6, .3]) for (const z of [-.6, .6]) { B(.1, .06, .08, M.dark, x, 1.44, z); C(.012, .012, .35, M.dark, x, 1.25, z); add(new THREE.TorusGeometry(.07, .015, 5, 10, Math.PI), M.dark, x + .1, 1.38, z, null, 0, Math.PI / 2); }
+  for (const x of [-1.1, .1, 1.0]) add(new THREE.SphereGeometry(.035, 8, 6), M.dome, x, 1.49, 0);
+  C(.06, .06, .38, M.extRed, -1.52, .95, .7); C(.02, .02, .08, M.dark, -1.52, 1.18, .7); B(.04, .1, .14, M.steel, -1.6, .95, .7);
+  B(.35, .22, .22, M.bag, -1.45, .55, -.72);
+  B(.12, .18, .08, M.dark, 1.3, 1.25, .85); add(new THREE.SphereGeometry(.015, 5, 4), M.led, 1.24, 1.3, .85);
   // engines: two nacelles on the roof with intakes and exhausts; the gearbox fairing
   prof([[-1.6, 1.8], [1.3, 1.8], [1.0, 2.25], [-1.3, 2.3]], 1.4, 0, M.body, .08);
   for (const z of [-.55, .55]) {
@@ -4044,7 +4122,30 @@ function truckMesh() {
   for (const z of [-.45, .45]) B(7.4, .2, .12, M.dark, -.2, .78, z);
   // hood and cab, side profile
   prof([[1.85, .85], [3.45, .85], [3.55, 1.05], [3.45, 1.55], [1.85, 1.65]], 2.1, M.body);
-  prof([[.55, .85], [1.85, .85], [1.85, 1.65], [1.75, 2.55], [.55, 2.6]], 2.3, M.body);
+  // the cab, hollow: doors, pillars, roof, back wall with its window, the firewall, floor
+  for (const z of [-1, 1]) {
+    B(1.3, 1.02, .06, M.body, 1.2, 1.35, z * 1.14); B(1.2, .85, .02, M.trim, 1.2, 1.38, z * 1.105);   // door skin and inner panel
+    B(.15, .6, .06, M.body, .62, 2.15, z * 1.14); B(.26, .6, .06, M.body, 1.67, 2.15, z * 1.14); B(1.3, .1, .06, M.body, 1.2, 2.5, z * 1.14);
+    B(.3, .06, .04, M.steel, 1.0, 1.5, z * 1.08);                                                  // inside door handle
+  }
+  B(1.38, .07, 2.34, M.body, 1.2, 2.58, 0);
+  B(.06, 1.05, 2.3, M.body, .58, 1.35, 0); B(.06, .72, .7, M.body, .58, 2.2, -.8); B(.06, .72, .7, M.body, .58, 2.2, .8); B(.06, .22, .9, M.body, .58, 2.45, 0);
+  B(.03, .42, .9, M.glass, .58, 2.08, 0);
+  B(.06, .95, 2.3, M.body, 1.88, 1.33, 0); B(1.3, .05, 2.2, M.dark, 1.2, .9, 0);
+  // dash with its gauges and switches, steering wheel on its column, seats, the driver, shifter, radio
+  B(.36, .28, 2.18, M.dark, 1.7, 1.66, 0); const gp = new THREE.Mesh(new THREE.PlaneGeometry(1.0, .24), M.gauge); gp.position.set(1.515, 1.68, -.4); gp.rotation.y = -Math.PI / 2; body.add(gp);
+  for (let k = 0; k < 6; k++) add(new THREE.SphereGeometry(.014, 5, 4), k === 2 ? M.led : M.steel, 1.515, 1.58, .2 + k * .08);
+  const sw = new THREE.Group(); sw.position.set(1.36, 1.75, -.5); sw.rotation.z = .55; body.add(sw);
+  add(new THREE.TorusGeometry(.21, .025, 8, 22), M.dark, 0, 0, 0, sw, 0, Math.PI / 2); for (let k = 0; k < 3; k++) B(.02, .2, .03, M.dark, 0, .1, 0, sw, k * 2.1); C(.03, .03, .45, M.dark, .2, 0, 0, sw, 0, 0, Math.PI / 2);
+  for (const z of [-.5, .45]) { B(.46, .14, .55, M.seat, 1.02, 1.3, z); B(.1, .62, .55, M.seat, .74, 1.66, z, null, 0, 0, .1); }
+  C(.012, .012, .42, M.dark, 1.32, 1.18, -.04, null, 0, 0, -.35); add(new THREE.SphereGeometry(.03, 8, 6), M.dark, 1.39, 1.37, -.04);
+  C(.01, .01, .3, M.dark, 1.28, 1.12, .06, null, 0, 0, -.2);
+  B(.25, .12, .32, M.dark, .72, 2.4, .5); add(new THREE.SphereGeometry(.012, 5, 4), M.led, .85, 2.4, .42); C(.006, .006, .6, M.dark, .72, 2.1, .62, null, .5);
+  for (const z of [-.55, .55]) B(.03, .18, .45, M.khaki, 1.72, 2.45, z, null, 0, 0, -.5);              // sun visors
+  // driver: helmet, uniform, hands on the wheel
+  B(.32, .52, .4, M.olive, .96, 1.65, -.5); add(new THREE.SphereGeometry(.12, 10, 8), M.olive, .98, 2.05, -.5); add(new THREE.SphereGeometry(.09, 8, 6), M.skin, 1.03, 1.99, -.5);
+  B(.45, .14, .14, M.olive, 1.2, 1.32, -.6); B(.45, .14, .14, M.olive, 1.2, 1.32, -.4);
+  B(.36, .09, .09, M.olive, 1.18, 1.68, -.68, null, 0, .25, .3); B(.36, .09, .09, M.olive, 1.18, 1.68, -.32, null, 0, -.25, .3);
   // grille with slats, headlights, bumper and tow hooks
   B(.05, .55, 1.3, M.dark, 3.56, 1.22, 0); for (let i = 0; i < 7; i++) B(.06, .5, .04, M.trim, 3.58, 1.22, -.55 + i * .18);
   for (const z of [-.78, .78]) { C(.13, .13, .08, M.trim, 3.55, 1.32, z, null, 0, 0, Math.PI / 2); C(.1, .1, .09, M.lamp, 3.57, 1.32, z, null, 0, 0, Math.PI / 2); }
@@ -4062,7 +4163,7 @@ function truckMesh() {
   // fuel tank, exhaust stack, spare tyre behind the cab
   C(.28, .28, 1.0, M.body, .0, .95, 1.0, null, 0, 0, Math.PI / 2);
   C(.07, .07, 1.9, M.trim, .45, 2.1, -1.05); C(.09, .07, .12, M.dark, .45, 3.08, -1.05);
-  C(.48, .48, .3, M.tire, .3, 2.0, 0, null, 0, 0, Math.PI / 2); C(.25, .25, .32, M.rim, .3, 2.0, 0, null, 0, 0, Math.PI / 2);
+  C(.46, .46, .28, M.tire, -3.05, .5, 0); C(.25, .25, .3, M.rim, -3.05, .5, 0);   // spare slung under the back of the bed
   // cargo bed: floor, wooden side slats, benches inside, the canvas on its hoops with the rear flap rolled up
   B(4.4, .14, 2.4, M.dark, -1.4, 1.02, 0);
   for (const z of [-1, 1]) {
@@ -4077,6 +4178,18 @@ function truckMesh() {
   for (let i = 0; i < 4; i++) add(new THREE.TorusGeometry(1.2, .03, 6, 14, Math.PI), M.steel, -3.3 + i * 1.25, 1.55, 0, null, 0, Math.PI / 2);
   const cv = add(new THREE.CylinderGeometry(1.22, 1.22, 4.1, 20, 1, true, 0, Math.PI), M.canvas, -1.45, 1.55, 0, null, 0, 0, Math.PI / 2); cv.material.side = THREE.DoubleSide;
   C(.1, .1, 2.3, M.canvas, -3.45, 2.72, 0, null, Math.PI / 2);   // rolled rear flap
+  const cf = add(new THREE.CircleGeometry(1.22, 20, 0, Math.PI), M.canvas, .6, 1.55, 0, null, 0, Math.PI / 2);   // canvas front wall
+  B(.05, .55, 2.3, M.wood, .62, 1.3, 0);
+  // inside the bed: plank floor, bench backrests, cargo net, kit stowed up front and under the benches, a work light
+  B(4.3, .02, 2.25, M.wood, -1.4, 1.1, 0);
+  for (const z of [-1, 1]) { B(3.8, .1, .04, M.wood, -1.5, 1.78, z * 1.12); B(3.8, .1, .04, M.wood, -1.5, 1.98, z * 1.12); }
+  const nt = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 1.0), M.net); nt.position.set(.55, 1.95, 0); nt.rotation.y = Math.PI / 2; body.add(nt);
+  for (const z of [-.6, .1]) { const bg = add(new THREE.CylinderGeometry(.2, .2, .7, 10), M.bag, .2, 1.32, z, null, Math.PI / 2); bg.scale.set(1, 1, .8); }
+  for (const [x, z] of [[-2.8, -.9], [-2.4, -.9], [-1.0, .9], [-.6, .9], [-1.9, -.9]]) { B(.28, .18, .14, M.olive, x, 1.2, z); B(.2, .03, .05, M.steel, x, 1.3, z); }
+  B(.36, .45, .16, M.olive, .3, 1.35, .75); B(.36, .45, .16, M.olive, .3, 1.35, .95);
+  C(.07, .07, .4, M.extRed, .45, 1.55, -.95); B(.3, .2, .12, M.khaki, .45, 1.35, -.55);
+  add(new THREE.SphereGeometry(.05, 8, 6), M.warm, -1.45, 2.66, 0); C(.004, .004, .1, M.dark, -1.45, 2.72, 0);
+  for (const x of [-2.6, -.4]) B(.04, .02, 2.2, M.strap, x, 1.115, 0);
   // tailgate dropped open on its chains
   const gate = new THREE.Group(); gate.position.set(-3.62, 1.0, 0); body.add(gate);
   B(.05, .55, 2.3, M.wood, -.02, -.28, 0, gate); gate.rotation.z = -1.35;
@@ -4098,9 +4211,294 @@ function truckMesh() {
 function insWorld(v, lx, ly, lz, out) { const c = Math.cos(v.yaw), s = Math.sin(v.yaw); return out.set(v.pos.x + lx * c - lz * s, v.pos.y + ly, v.pos.z + lx * s + lz * c); }
 function clearInsertion() {
   for (const v of INS.vehs) scene.remove(v.mesh); for (const r of INS.ropes) scene.remove(r.line); for (const p of INS.panes) scene.remove(p.mesh); for (const s of INS.shards) scene.remove(s.m);
-  INS.vehs.length = 0; INS.ropes.length = 0; INS.panes.length = 0; INS.shards.length = 0;
+  for (const f of INS.frLines) scene.remove(f.line);
+  INS.vehs.length = 0; INS.ropes.length = 0; INS.panes.length = 0; INS.shards.length = 0; INS.spots.length = 0; INS.frLines.length = 0;
   if (units) for (const u of units) { u.ins = null; u.insRoll = 0; }
   if (typeof pl !== 'undefined' && pl) { pl.insFx = null; }
+}
+// ---- clear paths: vehicles in and out, and everyone getting out of them, never through anything or anyone ----
+// footprints (local x forward): the truck body and the helicopter's fuselage plus tail boom
+const TRUCK_FP = { cx: 0, hl: 3.95, hw: 1.35 }, HELI_FP = { cx: -2.05, hl: 5.8, hw: 1.15 }, ROTOR_R = 8.3;
+function obbHitsBox(cx, cz, yaw, hl, hw, b, pad) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), ex = (b.maxx - b.minx) / 2 + pad, ez = (b.maxz - b.minz) / 2 + pad;
+  const dx = (b.minx + b.maxx) / 2 - cx, dz = (b.minz + b.maxz) / 2 - cz, ac = Math.abs(c), as = Math.abs(s);
+  if (Math.abs(dx) > ex + ac * hl + as * hw || Math.abs(dz) > ez + as * hl + ac * hw) return false;
+  if (Math.abs(dx * c + dz * s) > hl + ex * ac + ez * as) return false;
+  return Math.abs(-dx * s + dz * c) <= hw + ex * as + ez * ac;
+}
+function obbHitsCircle(cx, cz, yaw, hl, hw, x, z, r) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), dx = x - cx, dz = z - cz, du = dx * c + dz * s, dv = -dx * s + dz * c;
+  const qu = du - clamp(du, -hl, hl), qv = dv - clamp(dv, -hw, hw); return qu * qu + qv * qv < r * r;
+}
+// people on foot (not anyone still riding in a vehicle)
+const insWalkers = () => units.filter(u => u.alive && !(u.ins && (u.ins.phase === 'ride' || u.ins.phase === 'door' || u.ins.kind === 'rope')));
+// is a truck at this pose touching anything: field objects (bushes included), the treeline, people?
+function truckPoseHit(x, z, yaw, people, pad) {
+  const F = TRUCK_FP, c = Math.cos(yaw), s = Math.sin(yaw), cx = x + c * F.cx, cz = z + s * F.cx;
+  if (Math.abs(cx) < HX + 6 && Math.abs(cz) < HZ + 6) {
+    for (const b of boxesNear(cx - c * F.hl, cz - s * F.hl, cx + c * F.hl, cz + s * F.hl)) if (b.h > .3 && b.y0 < 3.4 && obbHitsBox(cx, cz, yaw, F.hl, F.hw, b, pad)) return true;
+  }
+  for (const t of DECOR_TREES) if (Math.abs(t.x - cx) < 12 && Math.abs(t.z - cz) < 12 && obbHitsCircle(cx, cz, yaw, F.hl, F.hw, t.x, t.z, Math.max(t.r, t.cr * .75) + pad)) return true;
+  if (people) for (const u of people) if (obbHitsCircle(cx, cz, yaw, F.hl, F.hw, u.x, u.z, .45 + pad + .5)) return true;
+  return false;
+}
+// fallback when the search finds nothing: the simplest turn-and-go that runs clear the longest
+// drive from a pose: turn through `turn` on a 7.5 m radius, then straight, until well clear of the field.
+// gear -1 is reversing. Returns poses every .5 m, or null if it never gets out.
+function truckRoute(x, z, yaw, gear, turn) {
+  const pts = [{ x, z, yaw, s: 0 }], step = .5, R = 7.5; let h = yaw + (gear < 0 ? Math.PI : 0), done = 0, s = 0;
+  for (let k = 0; k < 420; k++) {
+    if (done < Math.abs(turn)) { const d = Math.min(step / R, Math.abs(turn) - done); h += Math.sign(turn) * d; done += d; }
+    x += Math.cos(h) * step; z += Math.sin(h) * step; s += step;
+    pts.push({ x, z, yaw: h - (gear < 0 ? Math.PI : 0), s });
+    if (Math.max(Math.abs(x) - HX, Math.abs(z) - HZ) > 40) return pts;
+  }
+  return null;
+}
+// the shortest route out that touches nothing; failing that, the one that runs clear the longest
+function planTruck(x, z, yaw, gears, people) {
+  let best = null, bestC = Infinity, fall = null, fallS = -1;
+  for (const gear of gears) for (let k = -6; k <= 6; k++) {
+    const pts = truckRoute(x, z, yaw, gear, k * Math.PI / 6); if (!pts) continue; pts.gearUsed = gear;
+    let hit = -1; for (let i = 1; i < pts.length; i++) if (truckPoseHit(pts[i].x, pts[i].z, pts[i].yaw, people, .3)) { hit = i; break; }
+    const len = pts[pts.length - 1].s, cost = len * (gear < 0 ? 1.7 : 1) + Math.abs(k) * .5;
+    if (hit < 0) { if (cost < bestC) { bestC = cost; best = pts; } }
+    else if (pts[hit].s > fallS) { fallS = pts[hit].s; fall = pts; }
+  }
+  const P = best || fall; if (!P) return null; for (const q of P) q.gear = P.gearUsed;
+  const R = finishRoute(P, 0); R.clear = !!best; return R;
+}
+// a map of everything a truck must not touch, half-metre cells, out past the treeline
+function truckOccupancy(people) {
+  const res = .5, ox = -HX - 52, oz = -HZ - 52, W = Math.ceil((2 * HX + 104) / res), H = Math.ceil((2 * HZ + 104) / res), occ = new Uint8Array(W * H), pad = .3;
+  const fillRect = (x0, z0, x1, z1) => { const i0 = Math.max(0, Math.floor((x0 - ox) / res)), i1 = Math.min(W - 1, Math.floor((x1 - ox) / res)), j0 = Math.max(0, Math.floor((z0 - oz) / res)), j1 = Math.min(H - 1, Math.floor((z1 - oz) / res)); for (let j = j0; j <= j1; j++) occ.fill(1, j * W + i0, j * W + i1 + 1); };
+  const fillDisc = (x, z, r) => { const i0 = Math.max(0, Math.floor((x - r - ox) / res)), i1 = Math.min(W - 1, Math.floor((x + r - ox) / res)), j0 = Math.max(0, Math.floor((z - r - oz) / res)), j1 = Math.min(H - 1, Math.floor((z + r - oz) / res)); for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const cx = ox + (i + .5) * res - x, cz = oz + (j + .5) * res - z; if (cx * cx + cz * cz < r * r) occ[j * W + i] = 1; } };
+  for (const b of boxes) if (b.h > .3 && b.y0 < 3.4) fillRect(b.minx - pad, b.minz - pad, b.maxx + pad, b.maxz + pad);
+  for (const t of DECOR_TREES) fillDisc(t.x, t.z, Math.max(t.r, t.cr * .75) + pad);
+  if (people) for (const u of people) fillDisc(u.x, u.z, .85);
+  return { occ, W, H, ox, oz, res };
+}
+// does a truck at this pose cover any marked cell?
+function occHit(G, x, z, yaw) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), F = TRUCK_FP;
+  for (let a = -F.hl; a <= F.hl + .01; a += F.hl / 6) for (let b = -F.hw; b <= F.hw + .01; b += F.hw / 1.5) {
+    const px = x + c * (a + F.cx) - s * b, pz = z + s * (a + F.cx) + c * b, i = Math.floor((px - G.ox) / G.res), j = Math.floor((pz - G.oz) / G.res);
+    if (i < 0 || j < 0 || i >= G.W || j >= G.H) continue;
+    if (G.occ[j * G.W + i]) return true;
+  }
+  return false;
+}
+// hybrid A*: drives forward and backward on a realistic turning circle, three-point turns included,
+// until it's 40 m outside the field. revCost makes reversing dearer (or cheaper, when planning the way in backwards).
+function hybridTruck(x0, z0, yaw0, people, revCost, fwdCost, maxIt, G0) {
+  const G = G0 || truckOccupancy(people), L = 1.5, SUB = 3, K = [0, 1 / 7.5, -1 / 7.5, 1 / 15, -1 / 15], NY = 24, EXT = 40;
+  const goalD = (x, z) => Math.max(0, Math.min(HX + EXT - Math.abs(x), HZ + EXT - Math.abs(z)));
+  const nodes = [], heap = [], closed = new Map();
+  const push = n => { nodes.push(n); const id = nodes.length - 1; heap.push(id); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (nodes[heap[p]].f <= n.f) break; heap[i] = heap[p]; heap[p] = id; i = p; } };
+  const pop = () => { const top = heap[0], last = heap.pop(); if (heap.length) { heap[0] = last; let i = 0; for (;;) { const l = 2 * i + 1, r = l + 1; let m = i; if (l < heap.length && nodes[heap[l]].f < nodes[heap[m]].f) m = l; if (r < heap.length && nodes[heap[r]].f < nodes[heap[m]].f) m = r; if (m === i) break; const t = heap[i]; heap[i] = heap[m]; heap[m] = t; i = m; } } return top; };
+  const key = (x, z, yaw, gear) => ((Math.floor(x) + 400) * 1000 + Math.floor(z) + 400) * 64 + (((Math.round(yaw / (TAU / NY)) % NY) + NY) % NY) * 2 + (gear > 0 ? 1 : 0);
+  push({ x: x0, z: z0, yaw: yaw0, g: 0, f: goalD(x0, z0) * 1.6, gear: 0, par: -1, seg: null });
+  let found = -1, it = 0;
+  while (heap.length && it++ < (maxIt || 30000)) {
+    const id = pop(), n = nodes[id];
+    const k = key(n.x, n.z, n.yaw, n.gear); if (closed.has(k)) continue; closed.set(k, 1);
+    if (goalD(n.x, n.z) <= 0) { found = id; break; }
+    for (const gear of [1, -1]) for (const kap of K) {
+      let x = n.x, z = n.z, yaw = n.yaw, ok = true; const seg = [];
+      for (let q = 0; q < SUB && ok; q++) {
+        const ds = L / SUB, th = yaw + (gear < 0 ? Math.PI : 0) + kap * ds / 2;
+        x += Math.cos(th) * ds; z += Math.sin(th) * ds; yaw += kap * ds;
+        if (occHit(G, x, z, yaw)) ok = false; else seg.push({ x, z, yaw, gear });
+      }
+      if (!ok) continue;
+      const g = n.g + L * (gear < 0 ? revCost : fwdCost) + (n.gear && n.gear !== gear ? 4 : 0) + Math.abs(kap) * L * 2;
+      push({ x, z, yaw: angWrap(yaw), g, f: g + goalD(x, z) * 1.6, gear, par: id, seg });
+    }
+  }
+  if (found < 0) return null;
+  const segs = []; for (let id = found; id > 0; id = nodes[id].par) segs.push(nodes[id].seg);
+  const pts = [{ x: x0, z: z0, yaw: yaw0, s: 0, gear: segs.length ? segs[segs.length - 1][0].gear : 1 }];
+  let s = 0; for (let i = segs.length - 1; i >= 0; i--) for (const p of segs[i]) { s += L / SUB; pts.push({ x: p.x, z: p.z, yaw: p.yaw, s, gear: p.gear }); }
+  return finishRoute(pts, 0);
+}
+// a speed for every point: gear limits, a stop at every change of direction and at the end, accel and braking limits
+function finishRoute(pts, v0, vEnd) {
+  const n = pts.length, v = new Float32Array(n), ACC = 3.5, DEC = 5;
+  for (let i = 0; i < n; i++) v[i] = pts[i].gear > 0 ? 13 : 4;
+  for (let i = 1; i < n - 1; i++) if (pts[i].gear !== pts[i + 1].gear) v[i] = 0;
+  v[0] = Math.min(v[0], v0); if (vEnd !== undefined) v[n - 1] = vEnd;
+  for (let i = n - 2; i >= 0; i--) v[i] = Math.min(v[i], Math.sqrt(v[i + 1] * v[i + 1] + 2 * DEC * (pts[i + 1].s - pts[i].s)));
+  for (let i = 1; i < n; i++) v[i] = Math.min(v[i], Math.sqrt(v[i - 1] * v[i - 1] + 2 * ACC * (pts[i].s - pts[i - 1].s)));
+  // the time each point is reached (a short pause wherever it changes gear)
+  const t = new Float32Array(n);
+  for (let i = 1; i < n; i++) { const ds = pts[i].s - pts[i - 1].s, va = Math.max(.25, (v[i] + v[i - 1]) / 2); t[i] = t[i - 1] + ds / va + (pts[i].gear !== pts[i - 1].gear ? .5 : 0); }
+  return { pts, v, t, len: pts[n - 1].s, T: t[n - 1], clear: true, gear: pts[1] ? pts[1].gear : 1 };
+}
+// the same route driven the other way round (the way in, planned from where it parks)
+function reverseRoute(R) {
+  const P = R.pts, L = R.len, pts = [];
+  for (let i = P.length - 1; i >= 0; i--) pts.push({ x: P[i].x, z: P[i].z, yaw: P[i].yaw, s: L - P[i].s, gear: -(i < P.length - 1 ? P[i + 1].gear : P[i].gear) });
+  return finishRoute(pts, 13, 0);
+}
+function routeAt(R, s, out) {
+  const P = R.pts; let lo = 0, hi = P.length - 1;
+  s = clamp(s, 0, R.len); while (hi - lo > 1) { const m = (lo + hi) >> 1; if (P[m].s <= s) lo = m; else hi = m; }
+  const a = P[lo], b = P[hi], t = b.s > a.s ? (s - a.s) / (b.s - a.s) : 0;
+  out.x = lerp(a.x, b.x, t); out.z = lerp(a.z, b.z, t); out.yaw = a.yaw + angWrap(b.yaw - a.yaw) * t; out.i = lo; out.v = lerp(R.v[lo], R.v[hi], t); out.gear = b.gear; return out;
+}
+// where along the route the truck is at time t (for the scripted way in)
+function routeSAtTime(R, t) {
+  const T = R.t; if (t >= R.T) return R.len; let lo = 0, hi = T.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (T[m] <= t) lo = m; else hi = m; }
+  const f = T[hi] > T[lo] ? (t - T[lo]) / (T[hi] - T[lo]) : 0; return lerp(R.pts[lo].s, R.pts[hi].s, f);
+}
+
+// a helicopter at this position: does the rotor disc or the body touch anything?
+function heliPoseHit(x, y, z, yaw, m) {
+  m = m || 0; const dy = y + 2.6, c = Math.cos(yaw), s = Math.sin(yaw), cx = x + c * HELI_FP.cx, cz = z + s * HELI_FP.cx;
+  if (Math.abs(x) < HX + 10 && Math.abs(z) < HZ + 10) {
+    for (const b of boxesNear(x - ROTOR_R, z, x + ROTOR_R, z)) {
+      if (b.h > dy - .6 - m) { const qx = clamp(x, b.minx, b.maxx), qz = clamp(z, b.minz, b.maxz); if ((qx - x) ** 2 + (qz - z) ** 2 < (ROTOR_R + .4 + m) ** 2) return true; }
+      // the cabin sits low (wheels about a metre under the origin); the tail boom rides higher
+      if (b.h > y - 1.0 - m && b.y0 < y + 2.4 && obbHitsBox(x + c * .95, z + s * .95, yaw, 2.75, 1.15, b, .4 + m)) return true;
+      if (b.h > y + .7 - m && b.y0 < y + 3.1 && obbHitsBox(x - c * 4.8, z - s * 4.8, yaw, 3.05, .6, b, .4 + m)) return true;
+    }
+  }
+  for (const t of DECOR_TREES) {
+    if (t.h < y - 1.2 - m) continue;
+    if (Math.hypot(t.x - x, t.z - z) < ROTOR_R + t.cr + m && t.h > dy - .6 - m) return true;
+    if (obbHitsCircle(cx, cz, yaw, HELI_FP.hl, HELI_FP.hw, t.x, t.z, t.cr + .3 + m)) return true;
+  }
+  return false;
+}
+// fly the same departure the frame update flies (straight up, then away on a heading) and see if it's clean
+function heliRouteLen(v, leaveYaw, liftT) {
+  let x = v.stop.x, y = v.stop.y, z = v.stop.z, yaw = v.finalYaw !== undefined ? v.finalYaw : v.dir > 0 ? 0 : Math.PI, vy = 0, spd = 0, len = 0;
+  const dt = .05;
+  for (let t = 0; t < 14 + liftT; t += dt) {
+    const px = x, py = y, pz = z;
+    if (t < liftT) { vy = Math.min(3.5, vy + dt * 4); y += vy * dt; }
+    else { yaw = turnTo(yaw, leaveYaw, dt * .9); spd = Math.min(38, spd + dt * 9); x += Math.cos(yaw) * spd * dt; z += Math.sin(yaw) * spd * dt; y += dt * (3.5 + spd * .12); }
+    len += Math.hypot(x - px, y - py, z - pz);
+    if (heliPoseHit(x, y, z, yaw, .4)) return -1;
+    if (y - (v.stopGY !== undefined ? v.stopGY : v.stop.y - 1.9) > 26) return len;   // above every tree and building: clear
+  }
+  return len;
+}
+function planHeliLeave(v) {
+  const pref = v.leaveYaw !== undefined ? v.leaveYaw : v.dir > 0 ? Math.PI : 0;
+  // the shortest clean way out; if every heading clips something, climb straight up for longer first
+  let best = pref, bestC = Infinity, lift = 1.1;
+  for (const lt of [1.1, 2.5, 4, 6, 9]) {
+    for (let k = 0; k < 24; k++) {
+      const a = pref + k * TAU / 24, len = heliRouteLen(v, a, lt);
+      if (len >= 0 && len < bestC) { bestC = len; best = a; lift = lt; }
+    }
+    if (bestC < Infinity) break;
+  }
+  v.leaveYaw = best; v.liftT = bestC < Infinity ? lift : 9;
+}
+// swing the approach round the hover spot (and lift the low part of it) until nothing is in the way of the way in
+function heliApproachClean(v) {
+  // fly it exactly as the frame update will (heading lags the path, then swings to the hover heading)
+  const fy0 = v.finalYaw !== undefined ? v.finalYaw : v.dir > 0 ? 0 : Math.PI, N = 160, dt = v.arrive / N, prev = v.p0.clone(), p = new V3();
+  let yaw = v.yaw0 !== undefined ? v.yaw0 : v.yaw;
+  for (let k = 1; k <= N; k++) {
+    const u = k / N; bez3(v.p0, v.p1, v.p2, v.stop, 1 - Math.pow(1 - u, 2.6), p);
+    const sp = Math.hypot(p.x - prev.x, p.z - prev.z) / dt;
+    if (sp > .8) yaw = turnTo(yaw, u < .8 ? Math.atan2(p.z - prev.z, p.x - prev.x) : fy0, dt * (u < .8 ? 1.4 : 2.2));
+    prev.copy(p);
+    if (heliPoseHit(p.x, p.y, p.z, yaw, .3)) return false;
+  }
+  // still swinging round to its hover heading when it gets there: the tail sweeps, so check that too
+  for (let t = 0; t < 3 && Math.abs(angWrap(fy0 - yaw)) > .01; t += .05) { yaw = turnTo(yaw, fy0, .1); if (heliPoseHit(v.stop.x, v.stop.y, v.stop.z, yaw, .3)) return false; }
+  return true;
+}
+function heliClearApproach(v) {
+  if (v.yaw0 === undefined) v.yaw0 = v.yaw;
+  const base = [v.p0.clone(), v.p1.clone(), v.p2.clone()], S = v.stop;
+  for (const rise of [0, 4, 9, 16]) for (let k = 0; k < 12; k++) {
+    const a = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 6, c = Math.cos(a), sn = Math.sin(a);
+    [v.p0, v.p1, v.p2].forEach((p, i) => { const dx = base[i].x - S.x, dz = base[i].z - S.z; p.set(S.x + dx * c - dz * sn, base[i].y + rise * (i === 2 ? 1 : .5), S.z + dx * sn + dz * c); });
+    if (heliApproachClean(v)) return true;
+  }
+  [v.p0, v.p1, v.p2].forEach((p, i) => p.copy(base[i])); return false;
+}
+// a hover spot near where it wanted to be, with the rotor clear of everything
+function clearHeliStop(p, yaw, accept) {
+  let tries = 0, first = null;
+  for (let r = 0; r <= Math.max(HX, HZ) * 1.6; r += r < 20 ? 2 : 3) for (let k = 0; k < (r ? Math.min(32, 8 + Math.round(r)) : 1); k++) {
+    const a = k * TAU / (r ? Math.min(32, 8 + Math.round(r)) : 1), x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+    if (Math.abs(x) > HX - 1 || Math.abs(z) > HZ - 1) continue;
+    const y = floorAt(x, z, 30) + (p.y - floorAt(p.x, p.z, 30));
+    if (!heliPoseHit(x, y, z, yaw, .45) && !heliPoseHit(x, y - .35, z, yaw, .45)) {   // (checked at the bottom of the settle dip too)
+      const q = new V3(x, y, z); if (!first) first = q; if (!accept || accept(q)) return q; if (++tries > 70) return first; }
+  }
+  return first;
+}
+// no clearing big enough anywhere (thick woods): hover over the canopy where it can hang lowest, with clean ground
+// under both doors, and the team fast-ropes down
+function fastRopeStop(p, yaw) {
+  let best = null, bestS = Infinity;
+  const c = Math.cos(yaw), s = Math.sin(yaw);
+  for (let r = 0; r <= Math.max(HX, HZ) * 1.6; r += 2) for (let k = 0; k < (r ? Math.min(32, 8 + Math.round(r)) : 1); k++) {
+    const a = k * TAU / (r ? Math.min(32, 8 + Math.round(r)) : 1), x = p.x + Math.cos(a) * r, z = p.z + Math.sin(a) * r;
+    if (Math.abs(x) > HX - 2 || Math.abs(z) > HZ - 2) continue;
+    const gy = floorAt(x, z, 30); let y = gy + 1.9;
+    for (const b of boxesNear(x - ROTOR_R, z, x + ROTOR_R, z)) {
+      const qx = clamp(x, b.minx, b.maxx), qz = clamp(z, b.minz, b.maxz);
+      if ((qx - x) ** 2 + (qz - z) ** 2 < (ROTOR_R + .9) ** 2) y = Math.max(y, b.h - 2.6 + 1.2);
+      if (obbHitsBox(x + c * .95, z + s * .95, yaw, 2.75, 1.15, b, .4)) y = Math.max(y, b.h + 1.4);
+      if (obbHitsBox(x - c * 4.8, z - s * 4.8, yaw, 3.05, .6, b, .4)) y = Math.max(y, b.h - .3);
+    }
+    for (const t of DECOR_TREES) if (Math.hypot(t.x - x, t.z - z) < ROTOR_R + t.cr + .5) y = Math.max(y, t.h - 1.3);
+    if (y - gy > 20) continue;
+    // ground under each door clean and flat, the drop clear of branches and roofs
+    let ok = true;
+    for (const sd of [-1, 1]) for (const sx of [-.35]) { const gx = x + c * sx - s * sd * 1.32, gz = z + s * sx + c * sd * 1.32; if (Math.abs(floorAt(gx, gz, gy + 1) - gy) > .3 || pointInBox(gx, gy + .9, gz, .35) || segBlocked(gx, gy + .3, gz, gx, y - .2, gz)) ok = false; }
+    if (!ok || heliPoseHit(x, y, z, yaw, .45) || heliPoseHit(x, y - .35, z, yaw, .45)) continue;
+    const sc = (y - gy) + r * .08; if (sc < bestS) { bestS = sc; best = new V3(x, y, z); }
+  }
+  return best;
+}
+// ---- getting out on foot: the shortest clean line from the door to a free bit of ground ----
+function insFootClear(x, z, y, self) {
+  if (Math.abs(x) > HX - .6 || Math.abs(z) > HZ - .6) return false;
+  if (Math.abs(floorAt(x, z, y + .5) - y) > .25) return false;   // no ledges, holes or tops of things
+  for (const b of boxesNear(x, z, x, z)) if (b.h > y + .12 && b.y0 < y + 1.85 && x > b.minx - .45 && x < b.maxx + .45 && z > b.minz - .45 && z < b.maxz + .45) return false;
+  for (const u of insWalkers()) if (u !== self && Math.hypot(u.x - x, u.z - z) < .9) return false;
+  for (const p of INS.spots) if (p.u !== self && Math.hypot(p.x - x, p.z - z) < .9) return false;
+  for (const v of INS.vehs) {
+    const F = v.kind === 'heli' ? HELI_FP : TRUCK_FP, c = Math.cos(v.yaw), s = Math.sin(v.yaw);
+    if (obbHitsCircle(v.pos.x + c * F.cx, v.pos.z + s * F.cx, v.yaw, F.hl, F.hw, x, z, v.kind === 'truck' ? 1.25 : .6)) return false;
+  }
+  return true;
+}
+function planExit(u, I, v, E, force) {
+  const out = v.kind === 'heli' ? (I.side || (I.seat[2] > 0 ? 1 : -1)) : 0, c = Math.cos(v.yaw), s = Math.sin(v.yaw);
+  const ox = v.kind === 'heli' ? -s * out : -c, oz = v.kind === 'heli' ? c * out : -s, base = Math.atan2(oz, ox);
+  const gy = floorAt(E.x, E.z, E.y + .2), vy0 = v.kind === 'heli' ? .9 : 1.6, roll = v.kind === 'heli' ? 1.25 : 0, minJ = v.kind === 'heli' ? .9 : .8;
+  let best = null, bestC = Infinity;
+  for (let k = 0; k <= 16; k++) {
+    const da = (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 12, a = base + da, dx = Math.cos(a), dz = Math.sin(a);
+    for (let d = minJ; d <= 6.2; d += .3) {
+      const cost = d + Math.abs(da) * .35; if (cost >= bestC) break;
+      const lx = E.x + dx * d, lz = E.z + dz * d, ly = floorAt(lx, lz, E.y + .2);
+      if (Math.abs(ly - gy) > .3 || segBlocked(E.x, E.y + 1, E.z, lx, ly + 1, lz) || segBlocked(E.x, E.y + .3, E.z, lx, ly + .3, lz)) continue;
+      // the whole line on the ground, from where you land to where the roll ends, clear of things and people
+      let ok = true;
+      for (let q = .45; q <= d + roll + .01 && ok; q += .3) { const px = E.x + dx * q, pz = E.z + dz * q; if (q >= d - .05) ok = insFootClear(px, pz, ly, u); else ok = !INS.vehs.some(w => { const F = w.kind === 'heli' ? HELI_FP : TRUCK_FP, cc = Math.cos(w.yaw), ss = Math.sin(w.yaw); return w !== v && obbHitsCircle(w.pos.x + cc * F.cx, w.pos.z + ss * F.cx, w.yaw, F.hl, F.hw, px, pz, .4); }); }
+      if (!ok) continue;
+      bestC = cost; best = { a, d, ly };
+      break;
+    }
+  }
+  if (!best) { if (!force) return false; best = { a: base, d: 1.4, ly: gy }; INS.exitFallbacks = (INS.exitFallbacks || 0) + 1; }
+  const h0 = Math.max(0, E.y - best.ly), tf = (vy0 + Math.sqrt(vy0 * vy0 + 2 * GRAV * h0)) / GRAV, hs = best.d / Math.max(.2, tf);
+  I.exitAng = best.a; I.vel = new V3(Math.cos(best.a) * hs, vy0, Math.sin(best.a) * hs);
+  const L = { u, x: E.x + Math.cos(best.a) * best.d, z: E.z + Math.sin(best.a) * best.d }, F = { u, x: L.x + Math.cos(best.a) * roll, z: L.z + Math.sin(best.a) * roll };
+  INS.spots.push(L, F);
+  return true;
 }
 const bez3 = (a, b, c, d, t, out) => { const u = 1 - t; return out.set(u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x, u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y, u * u * u * a.z + 3 * u * u * t * b.z + 3 * u * t * t * c.z + t * t * t * d.z); };
 function startInsertion() {
@@ -4114,22 +4512,46 @@ function startInsertion() {
     const crew = units.filter(u => u.team === team && u.alive).sort((p, q) => p.idx - q.idx);
     if (indoor) { startRappel(team, A, crew, R); continue; }
     if (A.L) continue;
-    const kind = R() < .5 ? 'heli' : 'truck', hx = -Math.sign(A.x) || (team ? -1 : 1), side = R() < .5 ? 1 : -1;
-    const v = { team, kind, mesh: kind === 'heli' ? heliMesh() : truckMesh(), yaw: hx > 0 ? 0 : Math.PI, t: 0, crew, A: { x: A.x, z: A.z }, pos: new V3(), dir: hx, pitch: 0, bank: 0, side };
-    v.arrive = kind === 'heli' ? 4.4 : 2.6;
-    const gy = floorAt(A.x, A.z, 30);
+    let kind = R() < .5 ? 'heli' : 'truck'; const hx = -Math.sign(A.x) || (team ? -1 : 1), side = R() < .5 ? 1 : -1;
+    const v = { team, kind, yaw: hx > 0 ? 0 : Math.PI, t: 0, crew, A: { x: A.x, z: A.z }, pos: new V3(), dir: hx, pitch: 0, bank: 0, side };
+    const gy0 = floorAt(A.x, A.z, 30);
+    if (kind === 'truck') {
+      // the nearest open spot it can actually drive to: planned backwards from there (reversing is cheap in that
+      // direction), then driven the other way round, forwards in. No road in at all (thick woods)? It comes by air.
+      let st = null, back = null, tries = 0; const G0 = truckOccupancy(null);
+      for (let r = 0; r <= 30 && !back && tries <= 60; r += 2) for (let k = 0; k < (r ? 16 : 1) && !back && tries <= 60; k++) {
+        const a = k * TAU / 16, x = A.x + hx * 3.2 + Math.cos(a) * r, z = A.z + Math.sin(a) * r;
+        if (Math.abs(z) > HZ - 2 || Math.abs(x) > HX - 2 || Math.abs(floorAt(x, z, 30) - gy0) > .2) continue;
+        for (const dy of [0, Math.PI / 4, -Math.PI / 4, Math.PI / 2, -Math.PI / 2, Math.PI]) {
+          const yaw = v.yaw + dy; if (occHit(G0, x, z, yaw)) continue;
+          if (++tries > 60) break;
+          back = hybridTruck(x, z, yaw, null, 1, 2.2, 8000, G0); if (back) { st = new V3(x, gy0, z); v.yaw = yaw; break; }
+        }
+      }
+      if (back) {
+        v.stop = st; v.backR = back;   // the way it came in is known to be clean: the way out if all else fails
+        v.inR = reverseRoute(back); v.arrive = Math.max(2.6, v.inR.T);
+        const P0 = routeAt(v.inR, 0, {}); v.from = new V3(P0.x, gy0, P0.z); v.yaw = P0.yaw;
+      } else kind = v.kind = 'heli';
+    }
+    v.mesh = kind === 'heli' ? heliMesh() : truckMesh();
     if (kind === 'heli') {
-      v.stop = new V3(A.x - hx * .5, gy + 1.9, A.z);
-      v.p0 = new V3(A.x - hx * 75, gy + 38, A.z + side * 45); v.p1 = new V3(A.x - hx * 35, gy + 20, A.z + side * 30); v.p2 = new V3(A.x - hx * 9, gy + 4, A.z + side * 2);
-    } else { v.stop = new V3(A.x + hx * 3.2, gy, A.z); v.from = new V3(A.x - hx * 48, gy, A.z); }
+      v.arrive = 4.4;
+      // a hover spot with the rotor clear of everything, which it can also fly into without touching anything
+      const build = st => { v.stop = st; const ax = st.x + hx * .5, az = st.z, gy = st.y - 1.9; v.p0 = new V3(ax - hx * 75, gy + 38, az + side * 45); v.p1 = new V3(ax - hx * 35, gy + 20, az + side * 30); v.p2 = new V3(ax - hx * 9, gy + 4, az + side * 2); return heliClearApproach(v); };
+      const st = clearHeliStop(new V3(A.x - hx * .5, gy0 + 1.9, A.z), v.yaw, build);
+      if (st) build(st);
+      else { const fr = fastRopeStop(new V3(A.x - hx * .5, gy0, A.z), v.yaw); if (fr) { v.fastRope = true; v.stopGY = floorAt(fr.x, fr.z, fr.y - 1); build(fr); } else build(new V3(A.x - hx * .5, gy0 + 1.9, A.z)); }
+      if (v.stopGY === undefined) v.stopGY = v.stop.y - 1.9;
+    }
     v.pos.copy(kind === 'heli' ? v.p0 : v.from); scene.add(v.mesh);
     crew.forEach((u, k) => {
       const seat = kind === 'heli' ? [-.9 + Math.floor(k / 2) * .55, .1, (k % 2 ? 1 : -1) * .55] : [-.9 - Math.floor(k / 2) * .6, 1.1, (k % 2 ? 1 : -1) * .62];
-      u.ins = { v, kind, seat, jumpAt: v.arrive + .35 + k * (kind === 'heli' ? .42 : .45), phase: 'ride', t: 0 };
+      u.ins = { v, kind, seat, jumpAt: v.arrive + .35 + k * (v.fastRope ? .95 : kind === 'heli' ? .42 : .45), phase: 'ride', t: 0 };
       u.insRoll = 0;
       if (u === player) { const a = insSeatFacing(v, seat); pl.yaw = Math.atan2(-Math.cos(a), -Math.sin(a)); pl.pitch = -.05; }
     });
-    v.leaveAt = v.arrive + .35 + crew.length * (kind === 'heli' ? .42 : .45) + 3;
+    v.leaveAt = v.arrive + .35 + crew.length * (v.fastRope ? .95 : kind === 'heli' ? .42 : .45) + 3 + (v.fastRope ? (v.stop.y - v.stopGY) / 4.5 + 1.5 : 0);
     INS.vehs.push(v);
   }
   return INS.vehs.length > 0 || INS.ropes.length > 0;
@@ -4146,7 +4568,7 @@ function startRappel(team, A, crew, R) {
   const v = { team, kind: 'heli', rappel: true, mesh: heliMesh(), yaw: Math.PI / 2, finalYaw: Math.PI / 2, leaveYaw: sg < 0 ? Math.PI : 0, t: 0, crew, A: { x: A.x, z: A.z }, pos: new V3(), dir: -sg, pitch: 0, bank: 0, side: 1 };
   v.arrive = 4.4;
   v.stop = new V3(outX + sg * 1.05, roofY + 4.2, midZ);
-  v.p0 = new V3(outX + sg * 85, roofY + 28, midZ - 45); v.p1 = new V3(outX + sg * 40, roofY + 16, midZ - 20); v.p2 = new V3(outX + sg * 10, roofY + 6, midZ - 3);
+  v.p0 = new V3(outX + sg * 85, roofY + 28, midZ - 45); v.p1 = new V3(outX + sg * 40, roofY + 16, midZ - 20); v.p2 = new V3(outX + sg * 10, roofY + 6, midZ - 3); heliClearApproach(v);
   v.pos.copy(v.p0); scene.add(v.mesh); INS.vehs.push(v);
   wins.forEach((z, i) => {
     const pane = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 1.08), M.pane); pane.position.set(wallX + sg * .19, B + 1.55, z); pane.rotation.y = Math.PI / 2; scene.add(pane);
@@ -4175,7 +4597,7 @@ function startRappel(team, A, crew, R) {
   v.leaveAt = Math.max(...order.map(u => u.ins.swingAt)) + 2.5;
 }
 // ---- per frame ----
-const _iw = new V3(), _iw2 = new V3(), _iq = new V3();
+const _iw = new V3(), _iw2 = new V3(), _iq = new V3(), _rp = {};
 function updateInsertion(dt) {
   dt_ins = dt; INS.t = (INS.t || 0) + dt;
   // windows break on schedule even when the one smashing them is another player (or the host's bot)
@@ -4207,13 +4629,14 @@ function updateInsertion(dt) {
       } else {
         // departure: pull collective and lift straight up, then nose down, accelerate and climb away in a banking turn
         const u = v.t - v.leaveAt;
-        if (u < 1.1) { v.vy = Math.min(3.5, (v.vy || 0) + dt * 4); v.pos.y += v.vy * dt; v.pitch = smooth(v.pitch, .04, 3, dt); }
+        if (!v.planned) { v.planned = true; planHeliLeave(v); }
+        if (u < (v.liftT || 1.1)) { v.vy = Math.min(3.5, (v.vy || 0) + dt * 4); v.pos.y += v.vy * dt; v.pitch = smooth(v.pitch, .04, 3, dt); }
         else {
           v.yaw = turnTo(v.yaw, v.leaveYaw !== undefined ? v.leaveYaw : v.dir > 0 ? Math.PI : 0, dt * .9);
           v.spd = Math.min(38, (v.spd || 0) + dt * 9); v.pitch = smooth(v.pitch, -.26, 2.5, dt);
           v.pos.x += Math.cos(v.yaw) * v.spd * dt; v.pos.z += Math.sin(v.yaw) * v.spd * dt; v.pos.y += dt * (3.5 + v.spd * .12);
         }
-        if (u > 9) { scene.remove(v.mesh); INS.vehs.splice(i, 1); continue; }
+        if (u > 9 + (v.liftT || 1.1)) { scene.remove(v.mesh); INS.vehs.splice(i, 1); continue; }
       }
       // bank follows how hard it's turning
       const yr = angWrap(v.yaw - yaw0) / Math.max(dt, 1e-3);
@@ -4229,15 +4652,37 @@ function updateInsertion(dt) {
       if (agl < 16) { v.wash = (v.wash || 0) - dt; const k2 = 1 - agl / 16; if (v.wash <= 0) { v.wash = .03; for (let n = 0; n < 1 + Math.round(k2 * 3); n++) { const a = Math.random() * TAU, r = rand(1.5, 4) + agl * .25, sp2 = rand(3, 7) * k2; puff(v.pos.x + Math.cos(a) * r, v.pos.y - agl + .2, v.pos.z + Math.sin(a) * r, 0xb8a888, .6 + Math.random() * .6, 1.1, Math.cos(a) * sp2, Math.sin(a) * sp2); } } }
     } else {
       if (v.t < v.arrive) {
-        const u = v.t / v.arrive, e = 1 - Math.pow(1 - u, 2.2); v.pos.lerpVectors(v.from, v.stop, e);
-        v.pitch = -.05 * Math.sin(Math.PI * Math.min(1, u * 1.1)) * (u > .7 ? 1 : .3);
+        const u = v.t / v.arrive, e = 1 - Math.pow(1 - u, 2.2);
+        if (v.inR) {
+          routeAt(v.inR, routeSAtTime(v.inR, v.t), _rp); v.pos.set(_rp.x, floorAt(_rp.x, _rp.z, v.stop.y + 1), _rp.z); v.yaw = _rp.yaw;
+          const a = (_rp.v - (v.spdPrev || _rp.v)) / Math.max(dt, 1e-3); v.spdPrev = _rp.v; v.pitch = smooth(v.pitch, clamp(a * .012 * _rp.gear, -.05, .04), 6, dt);
+        } else { v.pos.lerpVectors(v.from, v.stop, e); v.pitch = -.05 * Math.sin(Math.PI * Math.min(1, u * 1.1)) * (u > .7 ? 1 : .3); }
       } else if (v.t < v.leaveAt) { v.pos.copy(v.stop); const k = v.t - v.arrive; v.pitch = -.06 * Math.exp(-k * 3) * Math.cos(k * 9); }
       else {
-        const u = v.t - v.leaveAt; v.yaw += dt * .45 * (v.A.z > 0 ? -1 : 1) * Math.min(1, u);
-        const sp = Math.min(14, 1 + u * 5); v.pos.x += Math.cos(v.yaw) * dt * sp; v.pos.z += Math.sin(v.yaw) * dt * sp; v.pitch = .03 * Math.min(1, u);
-        if (u > 7) { scene.remove(v.mesh); INS.vehs.splice(i, 1); continue; }
+        // pull away on the shortest road out that touches nothing and nobody; stop and lean on the horn if someone steps in front
+        const u = v.t - v.leaveAt;
+        // the shortest clean way out; if people are boxing it in, wait for them and look again
+        if (!v.outR && !(v.replan > 0)) { v.outR = hybridTruck(v.pos.x, v.pos.z, v.yaw, insWalkers(), 2.2, 1); v.outS = 0; v.spd = 0; v.pause = 0; v.gearNow = v.outR ? v.outR.gear : 1; if (!v.outR) { v.replan = .5; v.waits = (v.waits || 0) + 1; if (v.waits > 6) { v.outR = v.backR || planTruck(v.pos.x, v.pos.z, v.yaw, [1, -1], insWalkers()); v.gearNow = v.outR ? v.outR.gear : 1; } } }
+        if (v.replan > 0) v.replan -= dt;
+        const R = v.outR;
+        if (R) {
+          const look = Math.min(R.len, v.outS + 2 + v.spd * 1.3), ppl = insWalkers();
+          let blocked = false;
+          for (let q = v.outS + .5; q <= look && !blocked; q += .5) { routeAt(R, q, _rp); const c2 = Math.cos(_rp.yaw), s2 = Math.sin(_rp.yaw); for (const w of ppl) if (obbHitsCircle(_rp.x + c2 * TRUCK_FP.cx, _rp.z + s2 * TRUCK_FP.cx, _rp.yaw, TRUCK_FP.hl, TRUCK_FP.hw, w.x, w.z, .9)) { blocked = true; break; } }
+          // follow the route's speed plan: a stop and a pause at each change of direction (into reverse and back)
+          const here = routeAt(R, v.outS + .05, _rp).gear; if (here !== v.gearNow) { v.gearNow = here; v.pause = .55; v.spd = 0; }
+          const want = Math.max(.7, routeAt(R, v.outS + .6, _rp).v), sp0 = v.spd;
+          if (v.pause > 0) { v.pause -= dt; v.spd = 0; }
+          else v.spd = blocked ? Math.max(0, v.spd - dt * 11) : v.spd < want ? Math.min(want, v.spd + dt * 3.5) : Math.max(want, v.spd - dt * 5);
+          if (blocked && !v.honked && AC) { v.honked = true; const s3 = spatial(v.pos.x, v.pos.z, v.pos.y + 1.5), o3 = outNode(s3.vol * .7, s3.pan, s3.d); for (const f of [370, 466]) osc(o3, AC.currentTime, 'square', f, f, .02, .45, .05); }
+          if (!blocked) v.honked = false;
+          v.outS += v.spd * dt; routeAt(R, v.outS, _rp); v.pos.set(_rp.x, floorAt(_rp.x, _rp.z, v.stop.y + 1), _rp.z); v.yaw = _rp.yaw;
+          v.pitch = smooth(v.pitch, clamp((v.spd - sp0) / Math.max(dt, 1e-3) * .01 * v.gearNow, -.05, .05), 6, dt);
+          if (v.outS >= R.len - .05 || u > 30) { scene.remove(v.mesh); INS.vehs.splice(i, 1); continue; }
+        } else if (u > 40) { scene.remove(v.mesh); INS.vehs.splice(i, 1); continue; }
       }
-      const mv = v.pos.distanceTo(prev); for (const w of v.mesh.userData.wheels) w.rotation.y -= mv / .5;
+      const mvx = v.pos.x - prev.x, mvz = v.pos.z - prev.z, mv = Math.hypot(mvx, mvz), mvs = mvx * Math.cos(v.yaw) + mvz * Math.sin(v.yaw) < 0 ? -1 : 1;
+      for (const w of v.mesh.userData.wheels) w.rotation.y -= mvs * mv / .5;
       v.mesh.userData.body.rotation.z = v.pitch;
       if (mv > .02) { v.dust = (v.dust || 0) - dt; if (v.dust <= 0) { v.dust = .07; insWorld(v, -3.2, 0, (Math.random() - .5) * 2.2, _iw); puff(_iw.x, _iw.y + .2, _iw.z, 0xb8a888, .45, .8); } }
     }
@@ -4253,6 +4698,14 @@ function updateInsertion(dt) {
     }
     if (AC && v.kind === 'truck' && !v.braked && v.t > v.arrive - .6) { v.braked = true; const s3 = spatial(v.pos.x, v.pos.z, v.pos.y + .5), o3 = outNode(s3.vol * .5, s3.pan, s3.d); osc(o3, AC ? AC.currentTime : 0, 'sawtooth', 2100, 1700, .05, .5, .04); nz(o3, AC ? AC.currentTime : 0, 3000, 3, .05, .45, 'bandpass', .12); }
     if (v.kind === 'truck' && !v.gate && v.crew.some(u => u.ins && u.ins.phase !== 'ride')) { v.gate = true; insWorld(v, -3.6, 1, 0, _iw); sfxThump(.5, _iw.x, _iw.z, _iw.y); sfxClick(900, .5, _iw.x, _iw.z, _iw.y); }
+  }
+  for (const u of units) if (u.alive) insVehPush(u);
+  // fast ropes hang from the doors to the ground until the crew chief drops them as it pulls away
+  for (let i = INS.frLines.length - 1; i >= 0; i--) {
+    const f = INS.frLines[i], v = f.v;
+    if (!INS.vehs.includes(v) || v.t > v.leaveAt + .2) { scene.remove(f.line); INS.frLines.splice(i, 1); continue; }
+    insWorld(v, f.lx, 1.55, f.lz, _iw); const p = f.line.geometry.attributes.position, gy = floorAt(_iw.x, _iw.z, _iw.y - 1);
+    p.setXYZ(0, _iw.x, _iw.y, _iw.z); p.setXYZ(1, _iw.x + Math.sin(INS.t * 1.7 + i) * .12, gy, _iw.z + Math.cos(INS.t * 1.3 + i) * .12); p.needsUpdate = true; f.line.geometry.computeBoundingSphere();
   }
   // ropes follow whoever is on them; glass shards fall
   for (const r of INS.ropes) {
@@ -4283,6 +4736,24 @@ function breakPane(P) {
   if (AC) { const s2 = spatial(P.x, P.z, P.y), o = outNode(Math.min(1.6, s2.vol * 2.2), s2.pan, s2.d); const t = AC.currentTime; nz(o, t, 180, .8, .001, .08, 'lowpass', .8); nz(o, t, 3800, 1.5, .001, .3, 'highpass', 1.1); nz(o, t, 6200, 4, .001, .6, 'bandpass', .7); for (let i = 0; i < 14; i++) nz(o, t + .05 + Math.random() * .9, 4200 + Math.random() * 4500, 9, .001, .03 + Math.random() * .04, 'bandpass', .3 + Math.random() * .25); }
 }
 // ---- a unit coming in ----
+// a parked or moving vehicle is solid: anyone on foot who walks into it is pushed back out
+function insVehPush(u) {
+  if (u.ins && u.ins.phase !== 'rise' && u.ins.phase !== 'roll') return;
+  for (const v of INS.vehs) {
+    const F = v.kind === 'heli' ? HELI_FP : TRUCK_FP, c = Math.cos(v.yaw), sn = Math.sin(v.yaw), cx = v.pos.x + c * F.cx, cz = v.pos.z + sn * F.cx;
+    const bottom = v.kind === 'heli' ? v.pos.y - .95 : v.pos.y;
+    if ((u.y || 0) + 1.7 < bottom || (u.y || 0) > bottom + 3) continue;
+    const dx = u.x - cx, dz = u.z - cz, du = dx * c + dz * sn, dv = -dx * sn + dz * c, r = .45;
+    if (Math.abs(du) > F.hl + r || Math.abs(dv) > F.hw + r) continue;
+    const pu = F.hl + r - Math.abs(du), pv = F.hw + r - Math.abs(dv);
+    if (pu < pv) { const m = Math.sign(du) * pu; u.x += c * m; u.z += sn * m; } else { const m = Math.sign(dv) * pv; u.x -= sn * m; u.z += c * m; }
+  }
+}
+// turn a unit (or your own view) toward a heading during the arrival
+function insFace(u, a, step) {
+  if (u === player) { const want = Math.atan2(-Math.cos(a), -Math.sin(a)); pl.yaw = turnTo(pl.yaw, want, step); u.ang = Math.atan2(-Math.cos(pl.yaw), -Math.sin(pl.yaw)); }
+  else u.ang = turnTo(u.ang, a, step);
+}
 function insDone(u, faceAng) {
   u.insRoll = 0; u.ins = null; u.crouch = .25; u.ang = u.legAng = faceAng; u.vx = u.vz = 0;
   if (u === player) { pl.yaw = Math.atan2(-Math.cos(faceAng), -Math.sin(faceAng)); pl.pitch = 0; pl.insFx = null; if (game.round === 1) announce('GAME ON', 'Hold right-click or F to aim · 1 / 2 switch weapons · 3 knife · X inspect', 'var(--rag)', 2.6); else announce('GO', null, 'var(--rag)', 1); }
@@ -4295,6 +4766,7 @@ function updateInsUnit(u, dt) {
   if (I.phase === 'ride') {
     insWorld(v, I.seat[0], I.seat[1], I.seat[2], _iw); u.x = _iw.x; u.y = _iw.y; u.z = _iw.z; u.vx = u.vz = 0; u.crouch = .75;
     if (u !== player) u.ang = u.legAng = insSeatFacing(v, I.seat);
+    else { if (I.vyaw !== undefined) pl.yaw -= angWrap(v.yaw - I.vyaw); I.vyaw = v.yaw; }   // your view turns with the vehicle
     // the ride moves you: the cabin rolls and pitches with the aircraft, the truck bed bumps
     fxv.p = (v.pitch || 0) * .5; fxv.r = (v.bank || 0) * .6; fxv.dip = v.kind === 'truck' ? Math.abs(Math.sin(v.t * 11)) * .015 * (v.t < v.arrive ? 1 : 0) : Math.sin(v.t * 2.3) * .01;
     if (v.t >= I.jumpAt) { I.phase = 'door'; I.pt = 0; I.d0 = _iw.clone(); }
@@ -4303,22 +4775,48 @@ function updateInsUnit(u, dt) {
   if (I.phase === 'door') {
     // shuffle to the door edge (or the tailgate), gun in close
     I.pt += dt; const s = Math.min(1, I.pt / .38), e = s * s * (3 - 2 * s);
-    const ex = v.kind === 'heli' ? I.seat[0] : -3.45, ez = v.kind === 'heli' ? (I.seat[2] > 0 ? 1.05 : -1.05) : I.seat[2] * .6;
+    const ex = v.kind === 'heli' ? (v.fastRope ? -.35 : I.seat[0]) : -3.45, ez = v.kind === 'heli' ? (I.side || (I.seat[2] > 0 ? 1 : -1)) * 1.05 : I.seat[2] * .6;
     insWorld(v, ex, I.seat[1], ez, _iw2); u.x = lerp(I.d0.x, _iw2.x, e); u.y = lerp(I.d0.y, _iw2.y, e); u.z = lerp(I.d0.z, _iw2.z, e); u.crouch = .6 - .3 * e;
-    if (u !== player) u.ang = turnTo(u.ang, faceAng, dt * 4);
+    // pick the line out before stepping off: the shortest one to free ground, nothing and nobody in the way
+    if (I.exitAng === undefined) { if (v.fastRope) I.exitAng = Math.atan2(Math.cos(v.yaw) * Math.sign(I.seat[2]), -Math.sin(v.yaw) * Math.sign(I.seat[2])); else if (!planExit(u, I, v, _iw2)) {
+      // this side's blocked: across the cabin and out of the other door
+      if (v.kind === 'heli') { I.side = I.seat[2] > 0 ? -1 : 1; insWorld(v, I.seat[0], I.seat[1], I.side * 1.05, _iw2); if (!planExit(u, I, v, _iw2)) { I.side = undefined; insWorld(v, I.seat[0], I.seat[1], (I.seat[2] > 0 ? 1 : -1) * 1.05, _iw2); planExit(u, I, v, _iw2, true); } }
+      else planExit(u, I, v, _iw2, true);
+    } }
+    insFace(u, I.exitAng, dt * 6);
     fxv.p = -.15 * e; fxv.r = 0; fxv.dip = 0;
     if (s >= 1) {
-      // push off: out and forward, the drop does the rest
-      const out = v.kind === 'heli' ? (I.seat[2] > 0 ? 1 : -1) : 0, c = Math.cos(v.yaw), sn = Math.sin(v.yaw);
-      const ox = v.kind === 'heli' ? -sn * out : -c, oz = v.kind === 'heli' ? c * out : -sn;
-      I.vel = new V3(ox * 1.7 + fx * 1.2, v.kind === 'heli' ? .9 : 1.6, oz * 1.7 + fz * 1.2); I.phase = 'fall'; sndRustle(.2);
+      if (v.fastRope) {
+        // grab the rope and go: a line from the door to the ground, hands and boots braking the slide
+        I.phase = 'slide'; I.sv = 0; I.lz = Math.sign(I.seat[2]) * 1.32; I.lx = -.35;   // one rope per door
+        if (!INS.frLines.some(f => f.v === v && Math.abs(f.lx - I.lx) < .3 && f.lz === I.lz)) { const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new V3(), new V3()]), insMats().rope); scene.add(line); INS.frLines.push({ line, v, lx: I.lx, lz: I.lz }); }
+        sndRustle(.3);
+      } else { I.phase = 'fall'; sndRustle(.2); }
     }
+    return;
+  }
+  if (I.phase === 'slide') {
+    insWorld(v, I.lx, 0, I.lz, _iw); u.x = _iw.x; u.z = _iw.z;
+    const fy = floorAt(u.x, u.z, u.y + .5), left = u.y - fy;
+    I.sv = left > 2.2 ? Math.min(6, I.sv + dt * 14) : Math.max(1.6, I.sv - dt * 12);   // brake near the bottom
+    u.y -= I.sv * dt; u.crouch = .35; u.vx = u.vz = 0; insFace(u, I.exitAng + Math.PI, dt * 6); u.legAng = u.ang;
+    fxv.p = -.35; fxv.r = 0; fxv.dip = 0;
+    if (u.y <= fy) { u.y = fy; I.impact = .25; I.phase = 'land'; I.pt = 0; sndStep(u.x, u.z, true, true); }
+    return;
+  }
+  if (I.phase === 'off') {
+    // off the rope and clear of the landing spot for the next one down
+    I.pt += dt; const s = Math.min(1, I.pt / I.offDur), e = s * s * (3 - 2 * s);
+    u.x = lerp(I.r0.x, I.off.x, e); u.z = lerp(I.r0.z, I.off.z, e); u.y = floorAt(u.x, u.z, u.y + .5); u.crouch = .45;
+    const a = Math.atan2(I.off.z - I.r0.z, I.off.x - I.r0.x); insFace(u, a, dt * 8); u.legAng = a; u.vx = (I.off.x - I.r0.x) / I.offDur; u.vz = (I.off.z - I.r0.z) / I.offDur;
+    fxv.p = -.1; fxv.dip = 0;
+    if (s >= 1) { I.phase = 'rise'; I.pt = 0; }
     return;
   }
   if (I.phase === 'fall') {
     I.vel.y -= GRAV * dt; u.x += I.vel.x * dt; u.y += I.vel.y * dt; u.z += I.vel.z * dt; u.vx = I.vel.x; u.vz = I.vel.z; u.crouch = .55;
-    if (u !== player) u.ang = turnTo(u.ang, faceAng, dt * 5); u.legAng = u.ang;
-    fxv.p = -.25; fxv.r = (I.vel.x * fz - I.vel.z * fx) * .02; fxv.dip = 0;
+    insFace(u, I.exitAng, dt * 6); u.legAng = I.exitAng;
+    fxv.p = -.25; fxv.r = 0; fxv.dip = 0;
     const fy = floorAt(u.x, u.z, u.y + .5);
     if (u.y <= fy) { u.y = fy; I.impact = Math.min(1, -I.vel.y / 7); I.phase = 'land'; I.pt = 0; sndStep(u.x, u.z, true, true); if (u === player) pl.shake = Math.max(pl.shake || 0, .5 + I.impact * .5); }
     return;
@@ -4327,18 +4825,30 @@ function updateInsUnit(u, dt) {
     // knees take it; out of a helicopter, straight into a forward roll
     I.pt += dt; const s = Math.min(1, I.pt / .14); u.crouch = .6 + .4 * Math.sin(Math.PI * s * .5); u.vx = u.vz = 0;
     fxv.p = -.3 + .1 * s; fxv.dip = .32 * I.impact * Math.sin(Math.PI * s); fxv.r = 0;
-    if (s >= 1) { I.phase = v.kind === 'heli' ? 'roll' : 'rise'; I.pt = 0; I.r0 = new V3(u.x, u.y, u.z); }
+    if (s >= 1) {
+      I.phase = v.fastRope ? 'off' : v.kind === 'heli' ? 'roll' : 'rise'; I.pt = 0; I.r0 = new V3(u.x, u.y, u.z);
+      if (v.fastRope) {
+        // nearest free ground a couple of metres off, out from under the aircraft
+        let off = null;
+        for (let d = 1.6; d <= 5 && !off; d += .4) for (let k = 0; k < 16 && !off; k++) { const a = I.exitAng + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * Math.PI / 8, x = u.x + Math.cos(a) * d, z = u.z + Math.sin(a) * d; if (insFootClear(x, z, u.y, u) && !segBlocked(u.x, u.y + .6, u.z, x, u.y + .6, z)) off = { u, x, z }; }
+        I.off = off || { u, x: u.x + Math.cos(I.exitAng) * 2, z: u.z + Math.sin(I.exitAng) * 2 }; INS.spots.push(I.off);
+        I.offDur = Math.hypot(I.off.x - u.x, I.off.z - u.z) / 2.6;
+      }
+    }
     return;
   }
   if (I.phase === 'roll') {
-    I.pt += dt; const s = Math.min(1, I.pt / .62), e = s * s * (3 - 2 * s);
-    u.x = I.r0.x + fx * 1.25 * e; u.z = I.r0.z + fz * 1.25 * e; u.y = floorAt(u.x, u.z, u.y + .5); u.crouch = 1; u.insRoll = e; u.vx = fx * 2; u.vz = fz * 2;
+    I.pt += dt; const s = Math.min(1, I.pt / .62), e = s * s * (3 - 2 * s), rx = Math.cos(I.exitAng), rz = Math.sin(I.exitAng);
+    insFace(u, I.exitAng, dt * 10); u.legAng = I.exitAng;
+    u.x = I.r0.x + rx * 1.25 * e; u.z = I.r0.z + rz * 1.25 * e; u.y = floorAt(u.x, u.z, u.y + .5); u.crouch = 1; u.insRoll = e; u.vx = rx * 2; u.vz = rz * 2;
     if (Math.abs(s - .5) < dt / .62) sndRustle(.25);
     if (s >= 1) { u.insRoll = 0; I.phase = 'rise'; I.pt = 0; }
     return;
   }
   if (I.phase === 'rise') {
-    I.pt += dt; const s = Math.min(1, I.pt / .3); u.crouch = 1 - .75 * s; u.vx = u.vz = 0; fxv.p = -.15 * (1 - s); fxv.dip = 0;
+    // up, and turn to face the fight
+    I.pt += dt; const s = Math.min(1, I.pt / .45); u.crouch = 1 - .75 * s; u.vx = u.vz = 0; fxv.p = -.15 * (1 - s); fxv.dip = 0;
+    insFace(u, faceAng, dt * 9); u.legAng = u.ang;
     if (s >= 1) insDone(u, faceAng);
   }
 }
